@@ -1,0 +1,82 @@
+using System.Globalization;
+
+namespace DenoBattery;
+
+enum Language { System, Chinese, English }
+
+// Resolve text on the UI thread. Device readings keep their original names
+// so switching languages also updates placeholders and cached readings.
+readonly record struct UiText(bool English)
+{
+    public static UiText For(Language language, CultureInfo? system = null) => new(language switch
+    {
+        Language.Chinese => false,
+        Language.English => true,
+        _ => (system ?? CultureInfo.CurrentUICulture).TwoLetterISOLanguageName != "zh"
+    });
+
+    public string App => English ? "Deno" : "电乃";
+    public string Title(Mood mood, bool reading) => reading ? (English ? "Checking…" : "正在读取")
+        : mood switch
+        {
+            Mood.Low => English ? "Battery low" : "该充电啦",
+            Mood.Recovered => English ? "Recovered" : "电量恢复",
+            Mood.Unknown => English ? "No data" : "等待读数",
+            _ => English ? "All good" : "电量正常"
+        };
+
+    public string Demo => English ? "Demo" : "演示";
+
+    public string Reading(bool reading) => reading ? (English ? "Checking" : "读取中")
+        : English ? "Unknown" : "未知";
+
+    public string DeviceName(BatteryDevice device) =>
+        !string.IsNullOrWhiteSpace(device.Name) ? device.Name : device.Kind switch
+        {
+            DeviceKind.Mouse => English ? "Mouse" : "鼠标",
+            DeviceKind.Keyboard => English ? "Keyboard" : "键盘",
+            _ => English ? "Headset" : "耳机"
+        };
+
+    public string Connected => English ? "Connected" : "设备已连接";
+    public string History => English ? "Last reading" : "上次读数";
+    public string Last => English ? "Last" : "上次";
+    public string? ConnectionLabel(BatteryDevice d) => d.Connection switch
+    {
+        Connection.Dongle => English ? "USB receiver" : "接收器已连接",
+        Connection.BuiltIn => English ? "Built-in" : "内置",
+        Connection.Wired => English ? "Wired" : "有线",
+        Connection.Usb => English ? "USB connected" : "USB 已连接",
+        Connection.Receiver when d.Kind == DeviceKind.Mouse => English ? "Waiting for mouse" : "等待鼠标响应",
+        Connection.Receiver => English ? "Waiting for device" : "等待设备响应",
+        _ => null
+    };
+
+    public string Description(BatteryDevice device, int? last = null)
+    {
+        if (device.Age != ReadingAge.Current) last = device.Percent;
+        string value = device.Age == ReadingAge.Current && device.Percent is int n ? $"{n}%"
+            : ConnectionLabel(device) is string connection && last is null ? connection
+            : last is int previous ? (English ? $"Last reading: {previous}%" : $"上次电量 {previous}%")
+            : English ? "Battery unknown" : "暂无电量";
+        return $"{DeviceName(device)} · {value}";
+    }
+
+    public string Tip(bool demo) => English ? (demo ? "Deno · Demo" : "Deno · Device batteries")
+        : demo ? "电乃 · 演示模式" : "电乃 · 桌面电量";
+    public string Empty => English ? "No devices found" : "未找到设备";
+    public string Visibility(bool visible) => English ? (visible ? "Hide panel" : "Show panel")
+        : visible ? "隐藏面板" : "显示面板";
+    public string Reset => English ? "Move to top right" : "移回右上角";
+    public string Startup => English ? "Start at sign-in" : "登录时自动启动";
+    public string Automatic => English ? "Use Windows language" : "跟随 Windows";
+    public string Refresh(bool demo) => English ? (demo ? "Next expression (demo)" : "Refresh batteries")
+        : demo ? "下一种表情（演示）" : "刷新电量";
+    public string Exit => English ? "Quit Deno" : "退出电乃";
+    public string StartupError => English ? "Couldn’t change the sign-in setting. You can still start Deno manually."
+        : "无法更改登录自启。仍可手动启动电乃。";
+    public string SaveError => English ? "Couldn’t save your language. It will apply until you quit Deno."
+        : "无法保存语言偏好。所选语言仅在本次运行期间生效。";
+    public string WindowsOnly => English ? "Deno requires Windows." : "电乃需要在 Windows 上运行。";
+    public string LaunchError => English ? "Deno couldn’t start" : "电乃 · 启动失败";
+}

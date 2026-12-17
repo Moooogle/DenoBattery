@@ -1,0 +1,122 @@
+using System.Net;
+using System.Net.Http;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
+using System.Text.RegularExpressions;
+
+namespace DenoBattery;
+
+[DataContract]
+sealed class FeedbackReport
+{
+    internal const string Worker = "https://deno-feedback.moogle-design.workers.dev";
+    internal const string Gateway = "https://deno-feedback-gateway.pages.dev";
+    internal static readonly string[] Categories = ["identity", "missing", "level", "crash", "other"];
+    [DataMember(Name = "category")] public string Category = "";
+    [DataMember(Name = "message")] public string Message = "";
+    [DataMember(Name = "diagnostics")] public string Diagnostics = "";
+
+    public static FeedbackReport Create(int category, string message, bool include, string report) =>
+        new() { Category = Categories[category], Message = message.Trim(), Diagnostics = include ? report : "" };
+
+    // A new diagnostic field must be explicitly approved here before it leaves the device.
+    const string Code = "[A-F0-9]{4}:[A-F0-9]{4}";
+    const string Function = "(?:Mouse|Keyboard|Other)";
+    const string Reading = @"(?:Mouse|Keyboard|Earbuds) [0-9]{1,3}%";
+    static readonly Regex TracePattern = new(
+        @"\A(?:scan pending|scan failed 0x[A-F0-9]{8}|" +
+        "输入 / Input (?:" + Code + "|ACPI)  " + Function + "(?:, " + Function + "){0,2} -> " +
+        "(?:(?:Mouse|Keyboard) / (?:Wired|Usb|BuiltIn|Dongle)|另查协议 / protocol|跳过 / skipped)|" +
+        Code + "  (?:" + Code + "  [0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}|无法读取接口信息 / unavailable|" +
+        "接口不匹配或不唯一 / skipped|(?:" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
+        ")  (?:无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + @"){0,5})))\z");
+
+    private static string WindowsVersion()
+    {
+#if NETFRAMEWORK
+        // Without an OS manifest Environment.OSVersion may report a compatibility version.
+        try
+        {
+            var build = Microsoft.Win32.Registry.GetValue(
+                @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", null);
+            if (build is string number && Regex.IsMatch(number, @"\A[0-9]{4,6}\z")) return "build " + number;
+        }
+        catch (Exception) { }
+#endif
+        return Environment.OSVersion.Version.ToString();
+    }
+
+    public static string Build(BatteryDevice[] devices, string[] trace)
+    {
+        var app = typeof(FeedbackReport).Assembly;
+        var lines = new List<string> {
+            $"Deno {app.GetName().Version} build {app.ManifestModule.ModuleVersionId.ToString("N").Substring(0,8)}",
+            $"Windows {WindowsVersion()} x64={Environment.Is64BitProcess}"
+        };
+        // Never read the raw launch log, exception messages, arbitrary product names or HID paths.
+        try
+        {
+            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DenoBattery", "last-error.txt");
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length <= 64 && info.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-7))
+            {
+                string error = File.ReadAllText(path);
+                if (Regex.IsMatch(error, @"\A(Startup|Instance|Activate|Graphics|Window|Running) 0x[0-9A-F]{8}\z"))
+                    lines.Add("last error (7d) " + error);
+            }
+        }
+        catch (Exception) { }
+        var rows = WidgetState.From(devices, []).Rows;
+        foreach (var d in devices)
+        {
+            var selected = rows.FirstOrDefault(row => row.Kind == d.Kind);
+            string status = selected?.Id == d.Id ? "panel" : selected == null ? "hidden" : "lower-priority";
+            string code = UsbProfiles.HardwareId(d.Id) ?? "-";
+            string model = InputIdentity.KnownModel(d.Name) ?? "-";
+            lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {d.Percent?.ToString() ?? "-"} model={model}");
+        }
+        foreach (var row in rows.Where(d => d.Id.Length == 0)) lines.Add($"empty {row.Kind}");
+        lines.AddRange(trace.Where(line => line.Length <= 200 && TracePattern.IsMatch(line)));
+        string text = string.Join("\r\n", lines);
+        return text.Length <= 6000 ? text : text.Substring(0,5980) + "\r\n[truncated]";
+    }
+
+    public byte[] Serialize()
+    {
+        using var buffer = new MemoryStream();
+        new DataContractJsonSerializer(typeof(FeedbackReport)).WriteObject(buffer, this);
+        return buffer.ToArray();
+    }
+
+    // Probe without sending user data. Once POST starts the issue may exist even
+    // if the response is lost, so do not retry the report through the other host.
+    private static async Task<string> SelectHost(HttpClient client)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        try
+        {
+            using var check = await client.GetAsync(Worker + "/health", timeout.Token);
+            if (check.StatusCode == HttpStatusCode.OK &&
+                await check.Content.ReadAsStringAsync() == "Deno Feedback v1") return Worker;
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException)
+        {
+            // Some networks block workers.dev but allow pages.dev.
+        }
+        return Gateway;
+    }
+
+    public async Task<string> Send(HttpClient client)
+    {
+        string host = await SelectHost(client);
+        using var content = new ByteArrayContent(Serialize());
+        content.Headers.ContentType = new("application/json");
+        using var reply = await client.PostAsync(host + "/v1/feedback", content);
+        if ((int)reply.StatusCode == 429) return "limit";
+        if (reply.StatusCode == HttpStatusCode.ServiceUnavailable) return "offline";
+        if (reply.StatusCode != HttpStatusCode.Created) return "failed";
+        string number = await reply.Content.ReadAsStringAsync();
+        return Regex.IsMatch(number, @"\A[1-9][0-9]{0,9}\z") ? "#" + number : "failed";
+    }
+}

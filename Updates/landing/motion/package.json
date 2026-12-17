@@ -1,0 +1,1 @@
+{"name":"deno-landing-motion","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"@rive-app/webgl2-advanced":"2.60.0","esbuild":"0.28.2","react":"19.2.6","react-dom":"19.2.6"}}

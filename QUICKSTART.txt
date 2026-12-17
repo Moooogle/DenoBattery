@@ -1,0 +1,82 @@
+Deno for Windows x64
+
+Quit the older copy from the system tray. Extract the entire ZIP to a new folder.
+Keep DenoBattery.exe, its config file and the DLLs together.
+Requires Windows x64 with .NET Framework 4.8 or 4.8.1. No .NET 10 installation is needed.
+Run DenoBattery.exe for live readings. Run Demo.cmd to try simulated devices.
+If startup fails, choose Yes to view the latest error in %LOCALAPPDATA%\DenoBattery\startup.log.
+If there is no dialog, run Support\Check-Startup.cmd. Review the local report
+before sharing it. Windows crash details may include your folder paths.
+
+Drag the panel to move it. Right-click it or click Deno’s portrait in the
+system tray to show or hide it, reset its position, or refresh.
+Choose Quit Deno at the bottom of either menu to close the app completely.
+Open 语言 / Language to switch between English, 简体中文 and the Windows default.
+Your choice applies immediately and is saved for both live and demo modes.
+
+Starting with 1.1.0, choose Check for updates in the tray or panel menu.
+Live mode checks Cloudflare daily without sending device data. Turn this off
+in the update window. Only Update now downloads, verifies and installs a ZIP
+and restarts Deno. A GitHub mirror may be used if the download fails.
+Keep the app in a writable folder. Demo mode does not check for updates.
+
+Move the pointer across or near the panel. Deno looks first, then gently turns her head.
+Move away to let her relax. Click her head to pat her. Hiding the panel pauses the animation.
+Live mode refreshes every 30 seconds and enables Start at sign-in on first use.
+Turn that option off before removing the app. Demo mode leaves it unchanged.
+The headset row appears for connected classic Bluetooth audio or supported USB headset readings. Mouse and Keyboard are placeholders until a model is known.
+Hover over a shortened device name for a moment to see the full name.
+USB mice and keyboards show Wired or USB connected. Detected laptop keyboards
+show Built-in. These labels have no battery bar. A live battery reading takes
+priority over a connection label. An external keyboard takes priority over Built-in.
+Deno retries missed samples. A reading at least 90 seconds old is marked Last on refresh.
+On restart, a recognized receiver can show its saved reading as Last.
+
+In live mode choose Feedback and device support from the tray menu. Choose an
+issue type and optionally describe the model and connection. Review or remove the
+diagnostics before sending. Only Send report contacts Cloudflare to create a private
+GitHub issue. Deno checks connectivity before choosing a route and sends the
+report only once per click. If no issue number appears, delivery is unconfirmed. Copy report
+copies the selected content locally. Leave out passwords and personal information.
+
+Optional USB check: quit Deno and run Check-USB.cmd. It writes Deno-USB.txt in
+this folder with input types, USB IDs, report sizes, selected readers and live results.
+"No battery profile" is expected for wired devices without a battery.
+It does not upload anything or use cached battery levels.
+
+电乃 Windows x64 版
+
+先从托盘退出旧版，将整个压缩包解压到新文件夹。请保留同目录的 DLL 和配置文件。
+双击 DenoBattery.exe 查看真实读数，运行 Demo.cmd 查看演示。
+适用于带 .NET Framework 4.8 或 4.8.1 的 64 位 Windows，无需安装 .NET 10。
+启动报错时点「是」打开最近一次错误日志，默认保存在 %LOCALAPPDATA%\DenoBattery\startup.log。
+如果连弹窗也没有，请双击 Support\Check-Startup.cmd，检查系统环境、文件和近期崩溃记录。
+报告只在本机生成。分享前请检查其中的用户名和文件路径。
+拖动面板可以记住位置。右键面板或点击托盘里的电乃头像，可切换语言、显示或隐藏面板、
+重置位置或刷新。选择菜单最下方的「退出电乃」可完全关闭程序。
+语言切换立即生效，演示和正式模式共用当前用户的选择。
+
+从 1.1.0 起，在托盘或面板菜单选择「检查更新」。正式版默认每天向 Cloudflare
+查询一次版本信息，不附带设备数据。可在更新窗口关闭自动检查。演示模式不检查。
+点击「立即更新」才会下载、校验、安装并重启电乃。主下载失败时可使用 GitHub 备用源。
+请将电乃放在自己有写入权限的文件夹中。更新会保留语言、位置和登录自启设置。
+
+正式模式每 30 秒刷新，首次运行会开启登录自启。删除程序前请先关闭自启。
+指针靠近面板时，电乃先看向指针，头部稍后跟着轻转，指针移远后回正。
+轻点头部可摸头。低电量休息时暂停跟随，隐藏面板会暂停动画。
+默认显示「鼠标」「键盘」，识别型号后再更新。纯有线键鼠显示「有线」，识别到笔记本内置键盘后显示「内置」。
+这些连接状态不显示电量条。能读到电量的设备优先，其次是外接键鼠，再是内置键盘。
+名称过长时会显示省略号，将鼠标指针停在名称上即可查看全名。
+连接方式难以确定时显示「USB 已连接」。连接经典蓝牙耳机后会展开耳机行，系统提供可匹配的电量时显示百分比。
+鼠标短时无响应会自动重试并保留电量。满 90 秒仍未更新时，下次刷新标注「上次」。
+重启后发现同一接收器时，可以显示本机保存的上次电量。
+
+本版增加多种 2.4 GHz 鼠标、键盘和耳机的电量查询。设备和固件差异可能影响读取。
+如果读不到，请先退出电乃，再双击 Check-USB.cmd。它会在解压目录生成并打开 Deno-USB.txt。
+报告只列输入分类、硬件编号、接口类型、报文长度、协议和本次读数，不含序列号，不使用历史缓存，也不会上传。
+「无电量协议」表示没有专用的电量读取器。有线设备仍可显示连接状态。
+
+在正式模式下打开托盘菜单，选择「问题反馈与设备适配」。选好问题类型后，可以补充设备型号和连接方式。
+请查看诊断预览，也可以取消勾选。只有点击「发送反馈」才会经 Cloudflare 提交到私有 GitHub 仓库。
+发送前会先检查连接。若主入口不可用，会改用备用入口，每次点击只提交一次。
+请勿填写密码和个人信息。收到编号才表示提交成功。没有编号时可用「复制反馈」在本地保留副本。

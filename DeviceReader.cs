@@ -1,0 +1,345 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace DenoBattery;
+
+static partial class DeviceReader
+{
+    private static readonly Guid KeyboardClass = new("4d36e96b-e325-11ce-bfc1-08002be10318");
+    private static readonly Guid MouseClass = new("4d36e96f-e325-11ce-bfc1-08002be10318");
+    private static readonly PropertyKey ClassKey = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 10);
+    private static readonly PropertyKey FriendlyName = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 14);
+    private static readonly PropertyKey Description = new(new("a45c254e-df1c-4efd-8020-67d146a850e0"), 2);
+    private static readonly PropertyKey BusName = new(new("540b947e-8b40-45bc-a8a2-6a0b894cbda2"), 4);
+    private static readonly PropertyKey ContainerId = new(new("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c"), 2);
+    private static readonly PropertyKey BluetoothBattery = new(new("104ea319-6ee2-4701-bd47-8ddbf425bbe5"), 2);
+    private static readonly PropertyKey BluetoothCategory = new(new("78c34fc8-104a-4aca-9ea4-524d52996e57"), 90);
+
+    public static async Task<(BatteryDevice[] Devices, string[] Trace)> ReadAsync()
+    {
+        // Keep the completed scan with its own decisions. Opening feedback never polls hardware.
+        var trace = new List<string>();
+        var devices = await ScanAsync(line => { if (trace.Count < 100) trace.Add(line); }, false);
+        return (devices, trace.ToArray());
+    }
+
+    public static async Task<BatteryDevice[]> ScanAsync(Action<string> diagnostic, bool usbOnly = true)
+    {
+        var devices = ReadInputs(diagnostic, usbOnly);
+        HidD_GetHidGuid(out var hidGuid);
+        if (CM_Get_Device_Interface_List_SizeW(out uint count, ref hidGuid, null, 0) != 0 || count <= 1)
+            return devices.ToArray();
+
+        var paths = new char[count];
+        if (CM_Get_Device_Interface_ListW(ref hidGuid, null, paths, count, 0) != 0)
+            return devices.ToArray();
+
+        var ports = new List<(string Code, string Parent, HidPort Port)>();
+        foreach (string path in new string(paths).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var code = UsbProfiles.Identify(path);
+            if (code == null && !usbOnly) continue;
+            var id = code ?? UsbProfiles.HardwareId(path);
+            if (id == null) continue;
+            using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
+            if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
+            {
+                diagnostic($"{id}  无法读取接口信息 / unavailable");
+                continue;
+            }
+            diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
+                $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
+                (code == null ? "  无电量协议 / no battery profile" : ""));
+            if (code == null) continue;
+            string parent = UsbParent(path) ?? path;
+            byte[] name = new byte[256];
+            string model = HidD_GetProductString(inspect, name, name.Length)
+                ? System.Text.Encoding.Unicode.GetString(name).TrimEnd('\0').Trim() : "";
+            ports.Add((code, parent, new(path, caps.UsagePage, caps.Usage, caps.InputLength,
+                caps.OutputLength, caps.FeatureLength, model)));
+        }
+
+        var targets = new List<UsbTarget>();
+        foreach (var group in ports.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
+        {
+            var target = UsbProfiles.Match(group.First().Code, group.Select(x => x.Port).ToArray());
+            if (target == null)
+            {
+                diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
+                continue;
+            }
+            devices.RemoveAll(d => d.Id.Equals("usb:" + group.Key, StringComparison.OrdinalIgnoreCase));
+            targets.Add(target);
+        }
+        var readings = await Task.WhenAll(targets.Select(PollBounded));
+        for (int i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            var result = readings[i];
+            var values = result.Where(d => d.Percent.HasValue).Select(d => $"{d.Kind} {d.Percent}%");
+            diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
+                string.Join(", ", values.DefaultIfEmpty("无有效读数 / no valid reply")));
+            devices.AddRange(result);
+        }
+        return devices.ToArray();
+    }
+
+    private static string? UsbParent(string path)
+    {
+        // Resolve the device instance property, not the collection suffix (Col01 etc.).
+        var instance = new PropertyKey(new Guid("78c34fc8-104a-4aca-9ea4-524d52996e57"), 256);
+        var bytes = new byte[1024];
+        uint size = (uint)bytes.Length;
+        if (CM_Get_Device_Interface_PropertyW(path, ref instance, out uint type, bytes, ref size, 0) != 0 ||
+            type != 18 || size > bytes.Length) return null;
+        var id = System.Text.Encoding.Unicode.GetString(bytes, 0, (int)size).TrimEnd('\0');
+        if (CM_Locate_DevNodeW(out var node, id, 0) != 0) return null;
+        for (int i = 0; i < 6 && CM_Get_Parent(out var parent, node, 0) == 0; i++)
+        {
+            node = parent;
+            if (!CM_Get_Device_IDW(node, out id)) break;
+            if (id.StartsWith(@"USB\VID_", StringComparison.OrdinalIgnoreCase) &&
+                id.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase) < 0)
+                return UsbProfiles.Identify(path) == UsbProfiles.Identify(id) ? id : null;
+        }
+        return null;
+    }
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_Interface_PropertyW(string path, ref PropertyKey key, out uint type,
+        [Out] byte[] buffer, ref uint length, uint flags);
+
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool HidD_GetProductString(SafeFileHandle handle, [Out] byte[] buffer, int size);
+
+    private static bool TryCaps(SafeFileHandle handle, out HidCaps caps)
+    {
+        caps = default;
+        if (!HidD_GetPreparsedData(handle, out nint data))
+            return false;
+        try { return HidP_GetCaps(data, out caps) == 0x110000; }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
+    private static readonly Guid SystemContainer = new("00000000-0000-0000-ffff-ffffffffffff");
+    private static readonly PropertyKey Service = new(ClassKey.Format, 6);
+    private static readonly PropertyKey HardwareIds = new(ClassKey.Format, 3);
+    private static readonly PropertyKey CompatibleIds = new(ClassKey.Format, 4);
+
+    [DllImport("powrprof.dll", ExactSpelling = true)]
+    private static extern int PowerDeterminePlatformRole();
+
+    private static Guid Container(uint node)
+    {
+        var bytes = new byte[16];
+        return ReadProperty(node, ContainerId, 13, bytes, out var size) && size == 16 ? new Guid(bytes) : Guid.Empty;
+    }
+
+    private static bool OtherInput(uint node)
+    {
+        // A touchpad or game controller can expose an extra legacy mouse collection.
+        var data = new byte[2048];
+        foreach (var key in new[] { HardwareIds, CompatibleIds })
+        {
+            if (!ReadProperty(node, key, 0x2012, data, out var count) || count > data.Length) continue;
+            var ids = System.Text.Encoding.Unicode.GetString(data, 0, (int)count);
+            if (ids.Split('\0').Any(InputIdentity.OtherUsage)) return true;
+        }
+        return false;
+    }
+
+    private static List<BatteryDevice> ReadInputs(Action<string> diagnostic, bool usbOnly)
+    {
+        bool mobile = PowerDeterminePlatformRole() == 2; // PlatformRoleMobile
+        var readings = new BluetoothReadings();
+        var inputs = new Dictionary<string, PhysicalInput>(StringComparer.OrdinalIgnoreCase);
+        // Legacy PS/2 keyboards are ACPI keyboard-class nodes, outside the HID enumerator.
+        var ids = DeviceIds("HID").AsEnumerable();
+        if (mobile)
+            ids = ids.Concat(DeviceIds(KeyboardClass.ToString("B"), 0x300) // FILTER_CLASS | PRESENT
+                .Where(id => id.StartsWith(@"ACPI\", StringComparison.OrdinalIgnoreCase)));
+        foreach (string id in ids)
+        {
+            if (CM_Locate_DevNodeW(out uint node, id, 0) != 0) continue;
+            byte[] deviceClass = new byte[16];
+            if (!ReadProperty(node, ClassKey, 13, deviceClass, out uint size) || size != 16) continue;
+            var classId = new Guid(deviceClass);
+            var function = classId == MouseClass ? InputFunctions.Mouse :
+                classId == KeyboardClass ? InputFunctions.Keyboard :
+                OtherInput(node) ? InputFunctions.Other : InputFunctions.None;
+            if (function == InputFunctions.None) continue;
+
+            bool bluetooth = false;
+            string? usbInterfaceCode = null;
+            string product = ReadString(node, BusName) ?? "";
+            for (int depth = 0; depth < 12; depth++)
+            {
+                if (!CM_Get_Device_IDW(node, out var nodeId)) break;
+                bluetooth |= IsBluetooth(nodeId);
+                if (!bluetooth && nodeId.StartsWith(@"USB\VID_", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A missing composite parent must not merge unrelated devices at the hub.
+                    var nodeCode = UsbProfiles.HardwareId(nodeId);
+                    if (nodeCode == null || (usbInterfaceCode != null && nodeCode != usbInterfaceCode)) break;
+                    usbInterfaceCode = nodeCode;
+                    string reported = ReadString(node, BusName) ?? "";
+                    if (nodeId.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        Record(nodeId, reported, Container(node) == SystemContainer);
+                        break;
+                    }
+                    if (InputIdentity.Model(reported).Length != 0) product = reported;
+                }
+                if (!bluetooth && usbInterfaceCode == null && nodeId.StartsWith(@"ACPI\", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (mobile && InputIdentity.InternalTransport(ReadString(node, Service), depth == 0))
+                        Record(nodeId, "", true);
+                    break;
+                }
+                if (IsBluetooth(nodeId) && !usbOnly && IsConnected(node))
+                    ObserveBluetooth(readings, node, nodeId, function == InputFunctions.Mouse ? DeviceKind.Mouse :
+                        function == InputFunctions.Keyboard ? DeviceKind.Keyboard : null);
+                if (CM_Get_Parent(out uint parent, node, 0) != 0) break;
+                node = parent;
+            }
+
+            void Record(string parentId, string parentName, bool systemPort)
+            {
+                if (!inputs.TryGetValue(parentId, out var input))
+                    inputs.Add(parentId, input = new PhysicalInput(parentId));
+                input.Observe(function, parentName, product, systemPort);
+            }
+        }
+
+        var result = new List<BatteryDevice>();
+        if (!usbOnly)
+        {
+            // BLE battery service nodes can be siblings of the input service.
+            foreach (string id in DeviceIds("BTHLE").Concat(DeviceIds("BTHENUM")).Concat(DeviceIds("BTHLEDEVICE")))
+                if (CM_Locate_DevNodeW(out uint node, id, 0) == 0 && IsConnected(node))
+                    ObserveBluetooth(readings, node, id, null);
+            HeadsetReader.AddConnected(result);
+            readings.Apply(result);
+        }
+        foreach (var pair in inputs)
+        {
+            var device = pair.Value.Resolve(mobile);
+            if (device != null && !result.Any(d => d.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase)))
+                result.Add(device);
+
+            string tag = UsbProfiles.HardwareId(pair.Key) ?? "ACPI";
+            string decision = device != null ? $"{device.Kind} / {device.Connection}" :
+                UsbProfiles.Identify(pair.Key) != null ? "另查协议 / protocol" : "跳过 / skipped";
+            diagnostic($"输入 / Input {tag}  {pair.Value.Functions} -> {decision}");
+        }
+        return result;
+    }
+
+    private static void ObserveBluetooth(BluetoothReadings readings, uint node, string id, DeviceKind? input)
+    {
+        byte[] level = new byte[1];
+        int? percent = ReadProperty(node, BluetoothBattery, 3, level, out uint size) && size == 1
+            ? level[0] : null;
+        byte[] categories = new byte[512];
+        DeviceKind? category = null;
+        if (ReadProperty(node, BluetoothCategory, 0x2012, categories, out uint length))
+        {
+            string[] names = System.Text.Encoding.Unicode.GetString(categories, 0, (int)length).Split('\0');
+            bool mouse = names.Contains("Input.Mouse"), keyboard = names.Contains("Input.Keyboard");
+            if (mouse != keyboard) category = mouse ? DeviceKind.Mouse : DeviceKind.Keyboard;
+        }
+        string name = InputIdentity.Model(ReadString(node, FriendlyName) ??
+            (id.StartsWith(@"BTHLEDEVICE\", StringComparison.OrdinalIgnoreCase) ? "" : ReadString(node, Description)));
+        readings.Observe(BluetoothId(node, id), id, category ?? input, name, percent, category.HasValue);
+    }
+
+    private static string[] DeviceIds(string enumerator, uint flags = 0x101)
+    {
+        if (CM_Get_Device_ID_List_SizeW(out uint length, enumerator, flags) != 0)
+            return [];
+        var ids = new char[length];
+        return CM_Get_Device_ID_ListW(enumerator, ids, length, flags) == 0
+            ? new string(ids).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)
+            : [];
+    }
+
+    private static bool IsConnected(uint node) =>
+        CM_Get_DevNode_Status(out uint status, out _, node, 0) == 0 && (status & 0x02000000) == 0;
+
+    private static string BluetoothId(uint node, string fallback)
+    {
+        var id = Container(node);
+        return id != Guid.Empty && id != SystemContainer ? $"bluetooth:{id}" : fallback;
+    }
+
+    private static bool IsBluetooth(string id) =>
+        id.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase) ||
+        id.StartsWith("BTHLEDEVICE\\", StringComparison.OrdinalIgnoreCase) ||
+        id.StartsWith("BTHENUM\\", StringComparison.OrdinalIgnoreCase);
+
+    private static bool CM_Get_Device_IDW(uint node, out string id)
+    {
+        var buffer = new char[256];
+        bool found = CM_Get_Device_IDW(node, buffer, (uint)buffer.Length, 0) == 0;
+        id = found ? new string(buffer).TrimEnd('\0') : "";
+        return found;
+    }
+
+    private static string? ReadString(uint node, PropertyKey key)
+    {
+        var bytes = new byte[512];
+        return ReadProperty(node, key, 18, bytes, out uint size)
+            ? System.Text.Encoding.Unicode.GetString(bytes, 0, (int)size).TrimEnd('\0')
+            : null;
+    }
+
+    private static bool ReadProperty(uint node, PropertyKey key, uint expectedType, byte[] buffer, out uint size)
+    {
+        size = (uint)buffer.Length;
+        return CM_Get_DevNode_PropertyW(node, ref key, out uint type, buffer, ref size, 0) == 0 &&
+            type == expectedType;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct PropertyKey(Guid format, uint id)
+    {
+        public readonly Guid Format = format;
+        public readonly uint Id = id;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct HidCaps
+    {
+        public ushort Usage, UsagePage, InputLength, OutputLength, FeatureLength;
+        private fixed ushort Remaining[27];
+    }
+
+    [DllImport("hid.dll")] private static extern void HidD_GetHidGuid(out Guid guid);
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool HidD_GetPreparsedData(SafeFileHandle device, out nint data);
+    [DllImport("hid.dll")] private static extern int HidP_GetCaps(nint data, out HidCaps caps);
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool HidD_FreePreparsedData(nint data);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security,
+        uint disposition, uint flags, nint template);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_Interface_List_SizeW(out uint size, ref Guid guid, string? device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_Interface_ListW(ref Guid guid, string? device, [Out] char[] paths, uint size, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_ID_List_SizeW(out uint size, string filter, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_ID_ListW(string filter, [Out] char[] ids, uint size, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Locate_DevNodeW(out uint node, string id, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint CM_Get_Device_IDW(uint node, [Out] char[] id, uint length, uint flags);
+    [DllImport("cfgmgr32.dll")]
+    private static extern uint CM_Get_Parent(out uint parent, uint node, uint flags);
+    [DllImport("cfgmgr32.dll")]
+    private static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint node, uint flags);
+    [DllImport("cfgmgr32.dll", ExactSpelling = true)]
+    private static extern uint CM_Get_DevNode_PropertyW(uint node, ref PropertyKey key, out uint type,
+        [Out] byte[] buffer, ref uint length, uint flags);
+}

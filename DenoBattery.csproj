@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Version>1.1.0</Version>
+    <ApplicationIcon>assets/deno-v2.ico</ApplicationIcon>
+    <TargetFrameworks>net48;net10.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <ShouldIncludeNativeSkiaSharp>false</ShouldIncludeNativeSkiaSharp>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Compile Remove="IconPreview.cs;TrayGlyph.cs;StartupTip.cs" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="2.88.9" GeneratePathProperty="true" />
+    <Content Include="$(PkgSkiaSharp_NativeAssets_Win32)/runtimes/win-x64/native/libSkiaSharp.dll"
+             Link="libSkiaSharp.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <Compile Remove="tools/**/*.cs" />
+    <InternalsVisibleTo Include="WidgetChecks" />
+    <EmbeddedResource Include="Updates/modulus.txt" LogicalName="UpdateKey" />
+    <EmbeddedResource Include="assets/idle.skin" LogicalName="Idle.skin" />
+    <EmbeddedResource Include="Motion/Deno/assets/Left_mid.png;Motion/Deno/assets/Right_mid.png;Motion/Deno/assets/Left_narrow.png;Motion/Deno/assets/Right_narrow.png;Motion/Deno/assets/Left_shut.png;Motion/Deno/assets/Right_shut.png"
+                      LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="assets/idle.bgra" LogicalName="Idle.bgra" />
+    <EmbeddedResource Include="assets/companion.bin" LogicalName="Companion.bin" />
+    <EmbeddedResource Condition="'$(TargetFramework)' != 'net48'" Include="assets/tray-digits.bin" LogicalName="DenoBattery.TrayDigits" />
+    <EmbeddedResource Condition="'$(TargetFramework)' != 'net48'"
+                      Include="assets/deno-normal.png;assets/deno-low.png;assets/deno-recovered.png;assets/deno-unknown.png"
+                      LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,158 @@
+{
+  "width": 1254,
+  "height": 1254,
+  "layers": [
+    {
+      "name": "Support",
+      "x": 0,
+      "y": 0,
+      "width": 1254,
+      "height": 1254,
+      "hidden": false
+    },
+    {
+      "name": "Left_normal",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": false
+    },
+    {
+      "name": "Left_low",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": true
+    },
+    {
+      "name": "Left_recovered",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": true
+    },
+    {
+      "name": "Left_unknown",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": true
+    },
+    {
+      "name": "Left_mid",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": true
+    },
+    {
+      "name": "Left_narrow",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": true
+    },
+    {
+      "name": "Left_shut",
+      "x": 410,
+      "y": 330,
+      "width": 165,
+      "height": 193,
+      "hidden": true
+    },
+    {
+      "name": "Right_normal",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": false
+    },
+    {
+      "name": "Right_low",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": true
+    },
+    {
+      "name": "Right_recovered",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": true
+    },
+    {
+      "name": "Right_unknown",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": true
+    },
+    {
+      "name": "Right_mid",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": true
+    },
+    {
+      "name": "Right_narrow",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": true
+    },
+    {
+      "name": "Right_shut",
+      "x": 575,
+      "y": 286,
+      "width": 179,
+      "height": 158,
+      "hidden": true
+    },
+    {
+      "name": "Mouth_normal",
+      "x": 578,
+      "y": 507,
+      "width": 94,
+      "height": 85,
+      "hidden": false
+    },
+    {
+      "name": "Mouth_low",
+      "x": 578,
+      "y": 507,
+      "width": 94,
+      "height": 85,
+      "hidden": true
+    },
+    {
+      "name": "Mouth_recovered",
+      "x": 578,
+      "y": 507,
+      "width": 94,
+      "height": 85,
+      "hidden": true
+    },
+    {
+      "name": "Mouth_unknown",
+      "x": 578,
+      "y": 507,
+      "width": 94,
+      "height": 85,
+      "hidden": true
+    }
+  ]
+}

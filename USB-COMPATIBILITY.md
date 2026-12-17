@@ -1,0 +1,46 @@
+# 电乃 USB 电量测试版
+
+本次针对 2.4 GHz 接收器和少量有线充电模式。电乃独立实现读取，运行时不依赖 BatteryHub、厂商管理软件或联网服务。Windows 的蓝牙电量、有线键鼠和笔记本内置键盘的连接状态单独处理。
+
+## 如何理解测试结果
+
+- 电乃的设备表包含 138 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。旧版有 0 个进入接口检查，本版有 23 个。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 仍未开启查询。
+- [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
+- 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 本版查询范围
+
+| 设备 | 查询方式 | 公开资料 |
+| --- | --- | --- |
+| ATK Zero L0、L1 和部分 VXE | BITMOUSE 08 查询，校验命令、长度和电量范围 | [设备及接口清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices) |
+| 部分罗技 Unifying、Bolt、Lightspeed | 按槽位查询 HID++ 2.0 设备类型和功能，通过 1004 或 1000 读取百分比。只提供电压或档位的设备暂不折算 | [罗技协议](https://github.com/Logitech/cpg-docs/tree/master/hidpp20)、[USB 报告与接口](https://github.com/hex-dump/perihub/blob/main/docs/protocols/logitech-usb-hidpp.md)、[接收器编号](https://openlogi.org/docs/supported-devices) |
+| 部分 VXE、红龙、达尔优、海咔特、钛度、Zaopin、Pulsar 等鼠标 | Compx 同接口或分离接口。校验 17 字节帧，按型号区分十档和直接百分比 | [Zaopin](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/zaopin_8k_receiver.md)、[Areson](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/areson.md) |
+| 雷柏 VT3 Max、VT9 部分第二代型号和 Solakaka SM809 Pro | 只监听状态报告。设备未在监听窗口内上报时可能需要再次刷新 | [雷柏](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/rapoo.md) |
+| HyperX Haste、Haste 2 部分型号，机械师 L7 Mix、EWEADN S9 系列部分型号 | 区分带编号、无编号报告和 Feature，核对连接或设备签名 | [Haste 2](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/hyperx_haste_2.md)、[机械师](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/machenike.md)、[EWEADN](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/eweadn.md) |
+| 部分黑爵、EPOMAKER、狼蛛、VGN、迈从和 MonsGeek 键盘 | 按型号、接口和报文分别走 SONiX、F99 MAX、BY、M HUB 或 F7。F7 的公开帧与字段表有一字节差异，两种布局仍待实测 | [SONiX](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/pull/60)、[F99 MAX](https://git.krisgfx.com/krisgfx/Wireless-Device-Battery-Monitor/pulls/18)、[MonsGeek](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/royuan_2.4g_keyboard.md) |
+| 部分迈从 K7、G3 鼠标、V9 耳机，狼蛛 A7 Pro 耳机和雷神 ML903 系列鼠标 | 根据各自接收器切换查询命令。休眠和无效报文不会更新读数 | [OpenMouse 协议说明](https://github.com/OpenMouse-Project/mouse-protocol/blob/main/docs/mchose-protocol.md)、[MyFinder 协议记录](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/upstream-protocols.md) |
+
+接收器与插线通常有不同设备路径。电乃按路径保存读数，暂时不会跨两条路径合并电量。相同接收器重新配对另一台设备后，接收器本身返回的历史数据可能无法区分。型号重名、不同固件及厂商软件占用均可能影响结果。
+
+## 输入设备分类
+
+- 先合并同一物理 USB 节点的接口，保留不同实例。G502 HERO 和 SE HERO 使用的 `046D:C08B` 只用于分类，不新增写入或电量查询。优先使用设备报告的具体型号。参考 [G502 HERO 设备记录](https://hex-dump.github.io/perihub/devices/logitech-g502-hero.html) 和 [SE HERO 设备记录](https://rxtx.org/device/046d-c08b-g502-se-hero-gaming-mouse)。
+- 雷蛇 DeathAdder V3 Pro 的 `1532:00B6` 和 `1532:00B7` 分别用于判断插线和专用接收器。共用的 HyperPolling 接收器 `1532:00B3` 不推断具体型号。编号参考 [OpenRazer 设备清单](https://github.com/openrazer/openrazer#device-support)。PRO X RAPID 使用 `046D:C35B`，参见[罗技硬件规格](https://support.logi.com/hc/en-us/articles/23628794895383-Specification-PRO-X-TKL-RAPID)。这些适配仅用于分类，不开启厂商报文写入，使用模拟数据验证。
+- 使用 [Windows 平台角色](https://learn.microsoft.com/windows/win32/api/powrprof/nf-powrprof-powerdetermineplatformrole) 配合实际键盘节点判断内置键盘。USB 键盘还要符合[系统容器归属](https://learn.microsoft.com/windows-hardware/drivers/install/how-usb-devices-are-assigned-container-ids)。接收器、触摸板和不明确的键鼠复合设备不凭辅助接口推断身份。
+- 本次在开发机用模拟接口和读数做回归检查。G502 HERO、笔记本键盘和拔插行为尚未在 Windows 实机验证。
+
+## 在 Windows 上核对
+
+1. 从托盘退出旧版，完整解压新包。双击 DenoBattery.exe，核对设备类型和厂商软件中的百分比。有线键鼠和内置键盘只显示连接状态。
+2. 让无线设备休眠并刷新，确认不会因为一次空读跳到零。超过 90 秒仍无新读数时，检查上次电量标记。唤醒后刷新，核对读数恢复。
+3. 若要单独测试，退出电乃并双击 Check-USB.cmd。生成的 Deno-USB.txt 位于解压目录。检查不使用历史缓存或自动启动设置，不上传报告。输入分类行列出同一设备的接口和分类结果。无电量协议表示编号未收录，接口不匹配表示编号命中但缺少唯一可用接口，无有效读数表示本次未得到可信百分比。
+4. 对照检查只需 USB 编号、接口、所选协议、本次读数和设备实际电量。无需提供序列号或完整设备路径。
+
+## 复现离线检查
+
+```sh
+python3 tools/package-win.py
+dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.0
+python3 tools/compare-usb.py
+```

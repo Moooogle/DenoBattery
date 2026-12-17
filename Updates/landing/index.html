@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#252743">
+  <title>电乃 Deno · Windows 外设电量小组件</title>
+  <meta name="description" content="在 Windows 桌面上，一眼查看无线鼠标、键盘和耳机的剩余电量，无需打开驱动软件。">
+  <link rel="icon" href="$deno">
+  <style>$css</style>
+</head>
+<body id="top">
+<svg width="0" height="0" class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <symbol id="windows" viewBox="0 0 20 20">
+      <path fill="currentColor" d="M1 1h8.3v8.3H1zm9.7 0H19v8.3h-8.3zM1 10.7h8.3V19H1zm9.7 0H19V19h-8.3z"/>
+    </symbol>
+  </defs>
+</svg>
+<main>
+<div class="masthead">
+  <div class="room" aria-hidden="true">
+    <div class="scene">
+      <img src="$window" alt="" fetchpriority="high" width="1585" height="992">
+      <svg viewBox="0 0 1585 992" fill="none">
+        <g class="dust" fill="#fff4cc">
+          <circle cx="692" cy="494" r="1.3"/><circle cx="772" cy="360" r="1.6"/>
+          <circle cx="799" cy="573" r="1.5"/><circle cx="852" cy="485" r="1"/>
+          <circle cx="656" cy="580" r="1.4"/><circle cx="716" cy="368" r=".8"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+  <header class="wrap">
+    <a class="brand" href="#top"><img src="$deno" width="44" height="44" alt="">电乃 Deno</a>
+    <nav>
+      <a href="#devices"><span>支持设备</span><span lang="en">Devices</span></a>
+      <a href="#faq"><span>常见问题</span><span lang="en">FAQ</span></a>
+      <button class="language" type="button" hidden>
+        <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+        <span>English</span><span lang="en">中文</span>
+      </button>
+    </nav>
+  </header>
+    <section class="hero">
+      <div class="copy">
+        <h1><span>外设电量，一眼就好。</span><span lang="en">Battery levels at a glance.</span></h1>
+        <p class="intro"><span>在 Windows 桌面上，一眼查看<span>无线鼠标</span>、<span>键盘</span>和<span>耳机</span>的剩余电量，无需打开驱动软件。</span><span lang="en">Check your wireless mouse, keyboard and headset batteries on your Windows desktop without opening their companion apps.</span></p>
+        <a class="download" href="$download" download>
+          <svg aria-hidden="true"><use href="#windows"/></svg>
+          <span>下载</span><span lang="en">Download</span>
+        </a>
+      </div>
+      <figure class="demo">
+        <div class="widget">
+        <div class="panels">
+          <img class="active" width="1128" height="879" fetchpriority="high" src="$zh_Normal_panel" alt="电量正常，鼠标 80%，键盘 42%，耳机 96%">
+          <img width="1128" height="879" src="$zh_Low" data-panel="$zh_Low_panel" alt="电乃闭上眼，鼠标剩余 12%，键盘 42%，耳机 96%">
+          <img width="1128" height="879" src="$zh_Recovered" data-panel="$zh_Recovered_panel" alt="电乃眨眼，鼠标电量恢复到 64%，键盘 42%，耳机 96%">
+        </div>
+        <div class="panels" lang="en">
+          <img class="active" width="1128" height="879" src="$en_Normal_panel" alt="Batteries OK. Mouse 80%, keyboard 42%, headset 96%.">
+          <img width="1128" height="879" src="$en_Low" data-panel="$en_Low_panel" alt="Deno closes her eyes. Mouse 12%, keyboard 42%, headset 96%.">
+          <img width="1128" height="879" src="$en_Recovered" data-panel="$en_Recovered_panel" alt="Deno winks. Mouse back at 64%, keyboard 42%, headset 96%.">
+        </div>
+          <img class="portrait" src="$portrait" alt="" width="512" height="512" fetchpriority="high">
+          <canvas id="companion" data-riv="$Deno" data-wasm="$rive" aria-hidden="true" width="448" height="448"></canvas>
+          <button type="button" class="pat" hidden><span>摸摸电乃的头</span><span lang="en">Pat Deno’s head</span></button>
+        </div>
+        <figcaption>
+          <div class="switch" role="group" aria-label="电量演示" hidden>
+            <button type="button" aria-pressed="true">
+              <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="3"/><path d="M22 10v4M6 10v4m4-4v4m4-4v4"/></svg>
+              <span>正常</span><span lang="en">Normal</span>
+            </button>
+            <button type="button" aria-pressed="false">
+              <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="17" height="12" rx="3"/><path d="M22 10v4M6 10v4"/></svg>
+              <span>低电</span><span lang="en">Low</span>
+            </button>
+            <button type="button" aria-pressed="false">
+              <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6h2a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-4m-7 0H5a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3h3m14.5 4v4M12 4l-4 8h6l-4 8"/></svg>
+              <span>恢复</span><span lang="en">Restored</span>
+            </button>
+          </div>
+          <div class="captions" hidden aria-live="polite" aria-atomic="true">
+            <p></p>
+            <p hidden><span>电量降至 20% 或以下，读数会变红</span><span lang="en">At 20% or below, the reading turns red</span></p>
+            <p hidden><span>电量回到 20% 以上，低电提醒自动解除</span><span lang="en">The alert clears once the battery is above 20%</span></p>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+</div>
+<div class="content">
+  <section id="devices">
+   <div class="desk wrap">
+    <div class="description">
+      <h2><span>支持哪些设备？</span><span lang="en">Supported devices</span></h2>
+      <p><span>蓝牙连接时，电乃从 Windows 获取电量。使用 2.4 GHz 接收器时，能否读取电量取决于具体型号。</span><span lang="en">Deno gets Bluetooth battery levels from Windows. For 2.4 GHz receivers, support varies by model.</span></p>
+      <a class="help" href="#support"><span>读不到我的设备？</span><span lang="en">Device not detected?</span>
+        <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+      </a>
+    </div>
+    <article class="mouse">
+      <img loading="lazy" src="$mouse" width="280" height="470" alt="">
+      <div class="note"><h3><span>鼠标</span><span lang="en">Mice</span></h3>
+        <p><span>支持蓝牙鼠标和部分 2.4 GHz 无线鼠标。同时连接多只鼠标时，优先显示电量最低的那只。</span><span lang="en">Bluetooth mice and select 2.4 GHz models. If several are connected, Deno shows the one with the lowest charge.</span></p></div>
+    </article>
+    <article class="keyboard">
+      <img loading="lazy" src="$keyboard" width="1176" height="460" alt="">
+      <div class="note"><h3><span>键盘</span><span lang="en">Keyboards</span></h3>
+        <p><span>支持蓝牙键盘和部分 2.4 GHz 无线键盘。识别出有线键盘时，面板会显示「有线」。</span><span lang="en">Bluetooth keyboards and select 2.4 GHz models. Deno labels wired keyboards “Wired” when it detects them.</span></p></div>
+    </article>
+    <article class="headset">
+      <img loading="lazy" src="$headset" width="540" height="540" alt="">
+      <div class="note"><h3><span>耳机</span><span lang="en">Headsets</span></h3>
+        <p><span>支持部分蓝牙耳机和部分带 USB 接收器的无线耳机。断开连接后，耳机这一行会自动收起。</span><span lang="en">Select Bluetooth headsets and wireless models with USB receivers. The row disappears when you disconnect.</span></p></div>
+    </article>
+   </div>
+  </section>
+  <section id="faq" class="wrap">
+    <div class="faq-heading">
+      <img loading="lazy" src="$portrait" width="512" height="512" alt="">
+      <h2><span>常见问题</span><span lang="en">FAQ</span></h2>
+    </div>
+    <div class="questions">
+      <details id="support" open>
+        <summary><span>电乃识别不到我的设备，怎么办？</span><span lang="en">What if Deno doesn’t detect my device?</span></summary>
+        <p><span>右键点击电乃面板，选择「问题反馈与设备适配」。填上设备型号和连接方式，点击「发送反馈」。收到反馈后，我们会立即跟进，尽快支持你的设备。</span><span lang="en">Right-click the panel and choose “Feedback and device support”. Enter the model and connection type, then select “Send report”. We’ll work on support for your device as soon as we receive it.</span></p>
+      </details>
+      <details>
+        <summary><span>下载后怎么打开？</span><span lang="en">How do I start Deno?</span></summary>
+        <p><span>把下载的 ZIP 文件完整解压到一个新文件夹，双击 DenoBattery.exe 即可。电乃需要 64 位 Windows 和 .NET Framework 4.8 或 4.8.1。下载遇到问题时，也可以从 <a href="https://github.com/Moooogle/DenoBattery/releases/latest">GitHub</a> 下载名称以 win-x64.zip 结尾的文件。</span><span lang="en">Extract the entire ZIP into a new folder and run DenoBattery.exe. Deno requires 64-bit Windows and .NET Framework 4.8 or 4.8.1. If the download fails, get the file ending in win-x64.zip from <a href="https://github.com/Moooogle/DenoBattery/releases/latest">GitHub</a>.</span></p>
+      </details>
+      <details>
+        <summary><span>以后怎么更新？</span><span lang="en">How do I update Deno?</span></summary>
+        <p><span>从 1.1.0 起，电乃默认每天检查一次更新。右键面板，选择「检查更新」，就能手动检查或关闭每日检查。发现新版后，点击「立即更新」，电乃会下载、校验并重启，保留你的设置。</span><span lang="en">Starting with 1.1.0, Deno checks daily. Right-click the panel and select “Check for updates” to check manually or turn off daily checks. Select “Update now” to download, verify and restart. Your settings are preserved.</span></p>
+      </details>
+      <details>
+        <summary><span>能关掉开机自启吗？</span><span lang="en">Can I turn off automatic startup?</span></summary>
+        <p><span>可以。右键点击电乃面板，取消勾选「登录时自动启动」。</span><span lang="en">Yes. Right-click the panel and uncheck “Start at sign-in”.</span></p>
+      </details>
+    </div>
+  </section>
+  <footer>
+    <img class="skyline" src="$skyline" width="2172" height="724" alt="" loading="lazy">
+    <div class="wrap">
+    <a class="brand" href="#top"><img src="$deno" alt="" width="40" height="40">电乃 Deno</a>
+    <a class="back" href="#top"><span>回到顶部</span><span lang="en">Back to top</span>
+      <svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+    </a>
+    </div>
+  </footer>
+</div>
+</main>
+<script>
+  const buttons = document.querySelectorAll('.switch button');
+  const captions = document.querySelectorAll('.captions p');
+  const panels = document.querySelectorAll('.panels');
+  const controls = document.querySelector('.switch');
+  const language = document.querySelector('.language');
+  // Plain keycaps frame the three working keys. Keep them out of the tab order.
+  for (const side of ['left', 'right', 'front']) {
+    const bank = document.createElement('div');
+    bank.className = 'bank ' + side;
+    bank.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < (side === 'front' ? 7 : 36); i++) {
+      bank.append(document.createElement('i'));
+    }
+    controls.append(bank);
+  }
+  language.hidden = controls.hidden = document.querySelector('.captions').hidden = false;
+  buttons.forEach((button, index) => button.addEventListener('click', () => {
+    document.querySelector('.widget').classList.toggle('alternate', index !== 0);
+    buttons.forEach((item, i) => {
+      item.setAttribute('aria-pressed', i === index);
+      captions[i].hidden = i !== index;
+      panels.forEach(group => group.children[i].classList.toggle('active', i === index));
+    });
+  }));
+  buttons.forEach((button, index) => button.setAttribute('aria-keyshortcuts', String(index + 1)));
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey ||
+        event.metaKey || event.ctrlKey || event.shiftKey || !['1','2','3'].includes(event.key)) return;
+    if (event.target.isContentEditable || event.target.closest('input, textarea, select')) return;
+    const rect = controls.getBoundingClientRect();
+    if (rect.top < 0 || rect.top >= innerHeight) return;
+    const keycap = buttons[Number(event.key) - 1];
+    keycap.click();
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      keycap.classList.add('pressed');
+      setTimeout(() => keycap.classList.remove('pressed'), 160);
+    }
+  });
+  language.addEventListener('click', () => {
+    const english = document.documentElement.lang !== 'en';
+    document.documentElement.lang = english ? 'en' : 'zh-CN';
+    document.title = english ? 'Deno · Battery widget for Windows' : '电乃 Deno · Windows 外设电量小组件';
+    controls.setAttribute('aria-label', english ? 'Battery preview' : '电量演示');
+  });
+  const support = document.getElementById('support');
+  document.querySelector('.help').addEventListener('click', () => {
+    support.open = true;
+  });
+</script>
+<!-- @rive-app/webgl2-advanced (motion.js and rive.wasm)
+MIT License
+
+Copyright (c) 2020-2021 Rive
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+$motion
+</body>
+</html>

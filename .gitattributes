@@ -1,0 +1,12 @@
+* text=auto
+*.csv text eol=crlf
+*.cmd text eol=crlf
+*.riv binary
+*.wasm binary
+*.ico binary
+*.webp binary
+*.png binary
+*.mp4 binary
+*.bgra binary
+*.skin binary
+*.bin binary

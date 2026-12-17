@@ -1,0 +1,51 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+
+static class PackageChecks
+{
+    public static void Verify(string directory, Assembly tested)
+    {
+        var binaries = Directory.GetFiles(directory, "*.dll")
+            .Where(p => Path.GetFileName(p) != "libSkiaSharp.dll").Append(Path.Combine(directory,"DenoBattery.exe"))
+            .ToDictionary(p => Path.GetFileNameWithoutExtension(p), StringComparer.OrdinalIgnoreCase);
+        foreach (var (name,path) in binaries)
+        {
+            using var file = File.OpenRead(path);
+            using var pe = new PEReader(file);
+            var meta = pe.GetMetadataReader();
+            foreach (var handle in meta.AssemblyReferences)
+            {
+                var reference = meta.GetAssemblyReference(handle);
+                var dependency = meta.GetString(reference.Name);
+                Console.WriteLine($"{name} -> {dependency} {reference.Version}");
+                if (binaries.TryGetValue(dependency, out var dll))
+                {
+                    if (AssemblyName.GetAssemblyName(dll).Version != reference.Version)
+                        throw new InvalidDataException($"Binding mismatch for {dependency}");
+                }
+                else if (dependency is not ("mscorlib" or "System" or "System.Core" or "System.Net.Http" or "System.Windows.Forms" or "System.Drawing" or "System.Numerics" or "System.IO.Compression" or "System.Runtime.Serialization" or "System.Runtime.InteropServices.RuntimeInformation"))
+                    throw new InvalidDataException($"Missing dependency {dependency}");
+            }
+            if (name != "DenoBattery") continue;
+            if (pe.PEHeaders.CoffHeader.Machine != Machine.Amd64)
+                throw new InvalidDataException("Expected AMD64");
+            var expected = tested.GetManifestResourceNames().Where(n => n == "Companion.bin" ||
+                n.StartsWith("Idle.") || n.StartsWith("Left_") || n.StartsWith("Right_")).ToHashSet();
+            var data = pe.GetSectionData(pe.PEHeaders.CorHeader!.ResourcesDirectory.RelativeVirtualAddress);
+            foreach (var handle in meta.ManifestResources)
+            {
+                var resource = meta.GetManifestResource(handle);
+                var key = meta.GetString(resource.Name);
+                var reader = data.GetReader((int)resource.Offset, data.Length - (int)resource.Offset);
+                var bytes = reader.ReadBytes(reader.ReadInt32());
+                using var original = tested.GetManifestResourceStream(key)!;
+                using var copy = new MemoryStream();
+                original.CopyTo(copy);
+                if (!bytes.SequenceEqual(copy.ToArray())) throw new InvalidDataException(key);
+                expected.Remove(key);
+            }
+            if (expected.Count != 0) throw new InvalidDataException(string.Join(", ",expected));
+        }
+    }
+}

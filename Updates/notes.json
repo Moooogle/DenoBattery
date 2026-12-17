@@ -1,0 +1,5 @@
+{
+  "version": "1.1.0",
+  "zh": "• 托盘和桌面面板菜单新增「检查更新」。\n• 默认每天检查一次，可随时关闭。\n• 确认后自动下载、校验并重启，保留个人设置。",
+  "en": "• Check for updates from the tray or panel menu.\n• Daily checks are optional.\n• Update with one click and keep your settings."
+}
