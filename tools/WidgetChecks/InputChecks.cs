@@ -5,6 +5,7 @@ static class InputChecks
     const InputFunctions Mouse = InputFunctions.Mouse, Keyboard = InputFunctions.Keyboard, Both = Mouse | Keyboard;
     const string Hero = @"USB\VID_046D&PID_C08B\unit1";
     const string Generic = @"USB\VID_1234&PID_5678\unit2";
+    public const string Fs68 = "Flydigi FS68 Multi-Hall Gaming Keyboard";
 
     public static BatteryDevice? Usb(string name, InputFunctions functions, string id = Generic,
         bool systemPort = false, bool mobile = true)
@@ -61,8 +62,26 @@ static class InputChecks
               Usb("Keychron", Both) == null && Usb("Gaming Mouse", Both)?.Kind == DeviceKind.Mouse &&
               Usb("G502 LIGHTSPEED", Both) is { Kind: DeviceKind.Mouse, Connection: Connection.Usb },
             "同品牌的鼠标不会被当成机械键盘，G502 无线版不冒充有线版");
+        var fs68 = Usb(Fs68, Both, mobile: false)!;
+        check(fs68 is { Name: Fs68, Kind: DeviceKind.Keyboard, Connection: Connection.Wired, Online: true, Percent: null } &&
+              Usb("Flydigi FS68 Gaming Keyboard", Keyboard)?.Connection == Connection.Wired &&
+              Usb("  FLYDIGI   fs68  ", Both) is { Kind: DeviceKind.Keyboard, Connection: Connection.Wired },
+            "飞智 FS68 原始 USB 名称、短名称和复合接口均识别为有线键盘");
+        var composite = new PhysicalInput(Generic);
+        composite.Observe(Mouse, "USB Composite Device", "HID-compliant mouse", false);
+        composite.Observe(Keyboard, "USB Composite Device", Fs68, false);
+        check(composite.Resolve(false) == fs68 && Usb(Fs68, Mouse) == null &&
+              Usb(Fs68, Keyboard, systemPort: true) == InputIdentity.BuiltIn,
+            "FS68 可从键盘接口识别，保留系统内置判断，不把单独的鼠标接口当键盘");
+        var receiver = new PhysicalInput(Generic);
+        receiver.Observe(Keyboard, "USB Receiver", Fs68, false);
+        check(receiver.Resolve(false) == null &&
+              Usb("Flydigi FS68 Wireless Keyboard", Both)?.Connection == Connection.Usb &&
+              Usb("Flydigi FS68 Pro Gaming Keyboard", Both)?.Connection == Connection.Usb &&
+              Usb("Flydigi FS680 Gaming Keyboard", Both)?.Connection == Connection.Usb &&
+              Usb("Flydigi FS68 Receiver", Both) == null && Usb(Fs68, Both, @"USB\VID_373B&PID_124F\unit") == null,
+            "FS68 有线规则不匹配无线、近似型号或专用接收器");
         check(Usb("Keychron Q1", Both)?.Kind == DeviceKind.Keyboard &&
-              Usb("Flydigi FS68 Gaming Keyboard", Both)?.Kind == DeviceKind.Keyboard &&
               Usb("无线键盘", Keyboard)?.Connection == Connection.Usb &&
               Usb("Wireless Keyboard", Keyboard)?.Connection == Connection.Usb,
             "复合机械键盘保留身份，多模不推断有线");
@@ -105,12 +124,19 @@ static class InputChecks
             "按系统容器区分内置 USB 键盘和外接键盘，内置指针不占鼠标行");
         var zh = UiText.For(Language.Chinese);
         var en = UiText.For(Language.English);
+        check(zh.ConnectionLabel(fs68) == "有线" && zh.Description(fs68) == Fs68 + " · 有线" &&
+              en.ConnectionLabel(fs68) == "Wired" && en.Description(fs68) == Fs68 + " · Wired",
+            "FS68 在面板和菜单中显示有线，保留键盘全名");
+        var usb = Usb("Model 7", Keyboard)!;
+        check(zh.ConnectionLabel(usb) == "USB 已连接" && zh.Description(usb) == "Model 7 · USB 已连接" &&
+              en.ConnectionLabel(usb) == "USB connected" && en.Description(usb) == "Model 7 · USB connected" &&
+              zh.Description(razer) == "Razer DeathAdder V3 Pro · USB 已连接",
+            "仅确认 USB 连接时面板和菜单显示连接状态，不重复或误报不支持");
         check(zh.ConnectionLabel(dongle) == "暂不支持读取电量" &&
               zh.Description(dongle).Contains("接收器已连接 · 暂不支持读取电量") &&
-              en.Description(razer).Contains("USB connected · Battery unsupported") &&
-              zh.Description(razer).Contains("USB 已连接 · 暂不支持读取电量") &&
+              en.Description(dongle).Contains("USB receiver · Battery unsupported") &&
               en.ConnectionLabel(dongle) == "Battery unsupported",
-            "未匹配电量接口时提示不支持，菜单保留连接方式");
+            "专用接收器未匹配电量接口时提示不支持，菜单保留连接方式");
         var headset = new BatteryDevice("headset", "MOMENTUM 4", DeviceKind.Earbuds, 70);
         var laptop = WidgetState.From([builtin, headset, hero], []);
         check(laptop.Rows.SequenceEqual(new[] { hero, builtin, headset }) && laptop.OnlineCount == 3 &&

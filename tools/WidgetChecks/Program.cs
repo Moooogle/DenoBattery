@@ -220,21 +220,42 @@ Check(enLong.Height == 259 && Enumerable.Range(171,24).All(y => Enumerable.Range
 var emptyRows = WidgetState.Empty.Rows;
 Check(zh.DeviceName(emptyRows[0]) == "鼠标" && zh.DeviceName(emptyRows[1]) == "键盘", "默认名称不猜型号或无线");
 var wired = InputChecks.Usb("USB Keyboard", InputFunctions.Keyboard)!;
-var flydigi = wired with { Name = "Flydigi FS68 Multi-Hall Gaming Keyboard" };
+var flydigi = InputChecks.Usb(InputChecks.Fs68, InputFunctions.Keyboard | InputFunctions.Mouse, mobile: false)!;
 var tips = new List<WidgetArtwork.NameTip>();
-using var wiredPanel = WidgetArtwork.Render(WidgetState.From([full, flydigi], []), false, false, tips: tips);
-Check(tips.Count == 1 && tips[0].Text == flydigi.Name && tips[0].Bounds.Right <= 174 &&
-      Enumerable.Range(176,126).All(x => wiredPanel.GetPixel(x,217) == SKColors.White), "有线长名称限宽，短名称无提示");
+var usbKeyboard = InputChecks.Usb("Example Multi-Mode Mechanical Gaming Keyboard", InputFunctions.Keyboard)!;
+foreach (var ui in new[] { zh, en })
+{
+    using var wiredPanel = WidgetArtwork.Render(WidgetState.From([full, flydigi], []), false, false, ui: ui, tips: tips);
+    using var baseline = WidgetArtwork.Render(WidgetState.From([full, wired], []), false, false, ui: ui);
+    int statusStart = Enumerable.Range(220, 124).First(x =>
+        Enumerable.Range(206, 22).Any(y => baseline.GetPixel(x,y).Red < 200));
+    Check(tips.Count == 0 && Enumerable.Range(262, 28).Any(x =>
+          Enumerable.Range(211, 13).Any(y => wiredPanel.GetPixel(x,y).Red < 200)) &&
+          Enumerable.Range(201, 32).All(y => Enumerable.Range(statusStart - 9, 357 - statusStart).All(x =>
+              wiredPanel.GetPixel(x,y) == baseline.GetPixel(x,y))),
+          $"FS68 不省略，名称使用电量条空位且与有线状态留出间距，英文={ui.English}");
+    using var wrapped = WidgetArtwork.Render(WidgetState.From([full, usbKeyboard], []), false, false, ui: ui, tips: tips);
+    Check(tips.Count == 0 && new[] { 208, 222 }.All(start => Enumerable.Range(start, 5).Any(y =>
+          Enumerable.Range(64, 100).Any(x => wrapped.GetPixel(x,y).Red < 200))) &&
+          Enumerable.Range(171, 30).All(y => Enumerable.Range(25, 323).All(x =>
+              wrapped.GetPixel(x,y) == baseline.GetPixel(x,y))),
+          $"较长的 USB 设备名称分两行完整显示，不侵入鼠标行和分隔线，英文={ui.English}");
+}
+var longKeyboard = keyboard with { Name = "Wireless Mechanical Keyboard" };
+using var hoverPanel = WidgetArtwork.Render(WidgetState.From([full, longKeyboard], []), false, false, tips: tips);
+Check(tips.Count == 1 && tips[0].Text == longKeyboard.Name && tips[0].Bounds.Right <= 174,
+      "有电量条时保持原名称列宽");
 var hover = new NameHover();
 Check(hover.Update(tips,70,217,0) == null && hover.Update(tips,80,217,399) == null &&
-      hover.Update(tips,80,217,400)?.Text == flydigi.Name && hover.Update(tips,230,217,450) == null &&
+      hover.Update(tips,80,217,400)?.Text == longKeyboard.Name && hover.Update(tips,230,217,450) == null &&
       hover.Update(tips,80,217,900) == null, "悬停 400 毫秒显示全名，移出即收起，重新进入需等待");
-using (var canvas = new SKCanvas(wiredPanel))
+using (var canvas = new SKCanvas(hoverPanel))
     WidgetArtwork.DrawNameTip(canvas, tips.Single());
-Check(wiredPanel.GetPixel(60,217).Red == 55 && Enumerable.Range(182,165).All(x =>
-    wiredPanel.GetPixel(x,183) == compact.GetPixel(x,183)),
+Check(hoverPanel.GetPixel(60,217).Red == 55 && Enumerable.Range(182,165).All(x =>
+    hoverPanel.GetPixel(x,183) == compact.GetPixel(x,183)),
     "键盘全名在本行内展开，保留鼠标电量条和读数");
-using var usbPanel = WidgetArtwork.Render(WidgetState.From([full, flydigi with { Connection = Connection.Usb }], []),
+var extraLong = usbKeyboard with { Name = usbKeyboard.Name + " Wireless Bluetooth RGB Limited Edition" };
+using var usbPanel = WidgetArtwork.Render(WidgetState.From([full, extraLong], []),
     false, false, ui: en, tips: tips);
 using var beforeTip = usbPanel.Copy();
 using (var canvas = new SKCanvas(usbPanel))

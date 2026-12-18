@@ -41,6 +41,7 @@
 
 ## 输入设备分类
 
+- 飞智 FS68 按完整 USB 产品名或已知短名称识别为有线键盘，保留设备上报的名称。名称中含有无线模式、接收器或其他型号后缀时，不套用这条规则。仅确认 USB 连接时显示「USB 已连接」。
 - 先合并同一物理 USB 节点的接口，保留不同实例。G502 HERO 和 SE HERO 使用的 `046D:C08B` 只用于分类，不新增写入或电量查询。优先使用设备报告的具体型号。参考 [G502 HERO 设备记录](https://hex-dump.github.io/perihub/devices/logitech-g502-hero.html) 和 [SE HERO 设备记录](https://rxtx.org/device/046d-c08b-g502-se-hero-gaming-mouse)。
 - DeathAdder V3 Pro 插线编号 `1532:00B6`、`1532:00C2` 和另一版接收器 `1532:00C3` 只识别连接。共用 HyperPolling 接收器 `1532:00B3` 不推断型号。编号参考 [OpenRazer 设备清单](https://github.com/openrazer/openrazer#device-support)。PRO X RAPID 使用 `046D:C35B`，参见[罗技硬件规格](https://support.logi.com/hc/en-us/articles/23628794895383-Specification-PRO-X-TKL-RAPID)。
 - 使用 [Windows 平台角色](https://learn.microsoft.com/windows/win32/api/powrprof/nf-powrprof-powerdetermineplatformrole) 配合实际键盘节点判断内置键盘。USB 键盘还要符合[系统容器归属](https://learn.microsoft.com/windows-hardware/drivers/install/how-usb-devices-are-assigned-container-ids)。接收器、触摸板和不明确的键鼠复合设备不凭辅助接口推断身份。
@@ -57,6 +58,6 @@
 
 ```sh
 python3 tools/package-win.py
-dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.1
+dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.2
 python3 tools/compare-usb.py
 ```

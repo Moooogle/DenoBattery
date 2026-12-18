@@ -43,9 +43,12 @@ static class Program
                 previous = devices;
             }
             Save("Example", WidgetState.From(WidgetState.Demo(0)[..2], []));
+            var fs68 = new PhysicalInput(@"USB\VID_1234&PID_5678\preview");
+            fs68.Observe(InputFunctions.Keyboard | InputFunctions.Mouse,
+                "Flydigi FS68 Multi-Hall Gaming Keyboard", "", false);
             var wired = WidgetState.From([
                 new("mouse", "ATK Zero", DeviceKind.Mouse, 94),
-                new("keyboard", "Flydigi FS68 Multi-Hall Gaming Keyboard", DeviceKind.Keyboard, null, Connection.Wired)
+                fs68.Resolve(false)!
             ], []);
             var hero = new PhysicalInput(@"USB\VID_046D&PID_C08B\preview");
             hero.Observe(InputFunctions.Keyboard, "G502 HERO", "", false);
@@ -58,7 +61,9 @@ static class Program
             pro.Observe(InputFunctions.Mouse | InputFunctions.Keyboard, "PRO X RAPID", "", false);
             Save("Rapid", WidgetState.From([da.Resolve(false)!, pro.Resolve(false)!], []), scale: 2);
             Save("Wired", wired);
-            Save("WiredHover", wired, hover: true);
+            Save("WiredHover", WidgetState.From([
+                wired.Rows[0] with { Name = "ATK Zero 8K Wireless Mouse" }, wired.Rows[1]
+            ], []), hover: true);
             Save("NoAudioLow", WidgetState.From(WidgetState.Demo(1)[..2], []));
             var connected = WidgetState.From([..WidgetState.Demo(0)[..2],
                 new("headset", "", DeviceKind.Earbuds, null)], []);

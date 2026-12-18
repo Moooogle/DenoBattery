@@ -18,16 +18,11 @@ static class WidgetArtwork
 
     internal readonly record struct NameTip(SKRect Bounds, string Text, bool Inline);
 
-    // Fit typical full model names into the row. Longer tips open above the list.
-    internal static void DrawNameTip(SKCanvas canvas, NameTip tip)
+    static List<string> WrapName(SKPaint text, string name, float maxWidth)
     {
-        using var text = Font(12, 500);
-        const int left = NameX - 6, width = ValueX - 44 - left, maxWidth = width - 14;
-        if (text.MeasureText(tip.Text) <= maxWidth * 12f / 11f)
-            LimitWidth(text, tip.Text, maxWidth - 1);
         var lines = new List<string>();
         string line = "";
-        var elements = StringInfo.GetTextElementEnumerator(tip.Text);
+        var elements = StringInfo.GetTextElementEnumerator(name);
         while (elements.MoveNext())
         {
             string next = elements.GetTextElement();
@@ -42,6 +37,17 @@ static class WidgetArtwork
             line += next;
         }
         lines.Add(line);
+        return lines;
+    }
+
+    // Fit typical full model names into the row. Longer tips open above the list.
+    internal static void DrawNameTip(SKCanvas canvas, NameTip tip)
+    {
+        using var text = Font(12, 500);
+        const int left = NameX - 6, width = ValueX - 44 - left, maxWidth = width - 14;
+        if (text.MeasureText(tip.Text) <= maxWidth * 12f / 11f)
+            LimitWidth(text, tip.Text, maxWidth - 1);
+        var lines = WrapName(text, tip.Text, maxWidth);
         float height = lines.Count * 16 + 10;
         float bottom = tip.Inline && lines.Count == 1 ? tip.Bounds.MidY + 13 : FirstRow - 14;
         float scale = Math.Min(1, (bottom - Top - 6) / height);
@@ -53,6 +59,33 @@ static class WidgetArtwork
         for (int i = 0; i < lines.Count; i++)
             Label(canvas, text, lines[i], 7, 13 + 16 * i, 0xFFFFFFFF);
         canvas.Restore();
+    }
+
+    static void DrawStatusName(SKCanvas canvas, SKPaint names, string name, int y, float room, List<NameTip>? tips)
+    {
+        float width = names.MeasureText(name);
+        if (width <= room)
+        {
+            Label(canvas, names, name, NameX, y, Text);
+            return;
+        }
+
+        // Allow a modest adjustment for font metrics across Windows and the preview.
+        using var compact = Font(12, 500);
+        compact.TextSize = Math.Max(12, names.TextSize * room / width);
+        float scale = room / compact.MeasureText(name);
+        if (scale >= 0.9f)
+        {
+            compact.TextScaleX = Math.Min(1, scale);
+            Label(canvas, compact, name, NameX, y, Text);
+            return;
+        }
+
+        var lines = WrapName(compact, name, room);
+        Label(canvas, compact, lines[0], NameX, y - 7, Text);
+        Label(canvas, compact, lines[1], NameX, y + 7, Text);
+        if (lines.Count > 2)
+            tips?.Add(new NameTip(SKRect.Create(NameX, y - 14, room, 28), name, false));
     }
 
     public static SKBitmap Render(WidgetState state, bool demo, bool reading, int scale = 1,
@@ -153,31 +186,23 @@ static class WidgetArtwork
             }
             DeviceStickers.Draw(c, device.Kind, 41, y, low);
             string name = ui.DeviceName(device);
-            string? connection = ui.ConnectionLabel(device);
-            // Without a bar, allow a complete model name to use the gap before the status.
-            float nameSize = names.TextSize;
-            float room = device.Percent == null && connection != null
-                ? ValueX - NameX - note.MeasureText(connection) - 12 : NameWidth;
-            if (room > NameWidth && names.MeasureText(name) <= room * nameSize / 12.5f)
-                LimitWidth(names, name, room);
-            string shown = names.MeasureText(name) <= room + 0.5f ? name : Fit(names, name, NameWidth);
+            string? status = device.Percent == null ? ui.ConnectionLabel(device)
+                : !device.Live ? $"{ui.Last} {device.Percent}%" : null;
+            if (status != null)
+            {
+                float room = ValueX - NameX - note.MeasureText(status) - 12;
+                DrawStatusName(c, names, name, y, room, tips);
+                Label(c, note, status, ValueX, y, Muted, true);
+                continue;
+            }
+            string shown = Fit(names, name, NameWidth);
             Label(c, names, shown, NameX, y, Text);
             if (shown != name && tips != null)
             {
-                bool inline = device.Percent.HasValue ? device.Live : note.MeasureText(connection ?? unavailable) <= 38;
+                bool inline = device.Percent.HasValue || note.MeasureText(unavailable) <= 38;
                 tips.Add(new NameTip(SKRect.Create(NameX, y - 12, names.MeasureText(shown), 24), name, inline));
             }
-            names.TextSize = nameSize;
-            if (device.Percent == null && connection != null)
-            {
-                Label(c, note, connection, ValueX, y, Muted, true);
-                continue;
-            }
-            if (device.Percent is int previous && !device.Live)
-            {
-                Label(c, note, $"{ui.Last} {previous}%", ValueX, y, Muted, true);
-            }
-            else if (device.Percent is int percent)
+            if (device.Percent is int percent)
             {
                 BatteryBar(c, p, y, barWidth, percent, low);
                 Label(c, numbers, $"{percent}%", ValueX, y, low ? Low : Ink, true);

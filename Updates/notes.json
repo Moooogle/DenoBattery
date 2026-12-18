@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
-  "zh": "• 新增雷蛇 DeathAdder V3 Pro 等 8 款鼠标的专用无线接收器电量读取。\n• 区分「暂不支持读取电量」和「等待鼠标响应」。\n• 修复部分 Windows 系统下从中文目录启动失败的问题。",
-  "en": "• Read battery levels through dedicated receivers for eight Razer mice, including DeathAdder V3 Pro.\n• Distinguish unsupported USB devices from sleeping mice.\n• Fix startup in folders with non-ASCII names on modern Windows."
+  "version": "1.1.2",
+  "zh": "• 修复飞智 FS68 有线键盘误显示「暂不支持读取电量」的问题。\n• 没有电量条时，设备名称可用更多空间，过长时自动换行。\n• 只确认了 USB 连接的设备显示「USB 已连接」。",
+  "en": "• Show Wired for the Flydigi FS68 keyboard.\n• Give device names more space and wrap long names when there is no battery bar.\n• Show USB connected when only the USB connection is known."
 }

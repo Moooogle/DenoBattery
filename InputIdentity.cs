@@ -43,21 +43,23 @@ static class InputIdentity
         _ => InputFunctions.None
     };
 
+    private static string NormalizeProduct(string product) => string.Join(" ",
+        product.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    // Match the selected USB name only. An interface name must not override a receiver's identity.
+    public static bool IsWiredFs68(string product) => NormalizeProduct(product) is
+        "flydigi fs68" or "flydigi fs68 gaming keyboard" or "flydigi fs68 multi-hall gaming keyboard";
+
     // Product strings may omit both the vendor and the device class.
-    public static string? KnownModel(string product)
+    public static string? KnownModel(string product) => NormalizeProduct(product) switch
     {
-        string name = string.Join(" ", product.ToLowerInvariant().Split((char[]?)null,
-            StringSplitOptions.RemoveEmptyEntries));
-        return name switch
-        {
-            "razer deathadder v3 pro" or "deathadder v3 pro" => "Razer DeathAdder V3 Pro",
-            "pro x rapid" or "pro x tkl rapid" or "logitech pro x rapid" or "logitech pro x tkl rapid" or
-            "logitech g pro x tkl rapid" or "logitech g pro x rapid" => "PRO X RAPID",
-            "g502 hero" or "logitech g502 hero" => "G502 HERO",
-            "g502 se hero" => "G502 SE HERO",
-            _ => null
-        };
-    }
+        "razer deathadder v3 pro" or "deathadder v3 pro" => "Razer DeathAdder V3 Pro",
+        "pro x rapid" or "pro x tkl rapid" or "logitech pro x rapid" or "logitech pro x tkl rapid" or
+        "logitech g pro x tkl rapid" or "logitech g pro x rapid" => "PRO X RAPID",
+        "g502 hero" or "logitech g502 hero" => "G502 HERO",
+        "g502 se hero" => "G502 SE HERO",
+        _ => null
+    };
 
     public static DeviceKind? NamedKind(string product)
     {
@@ -160,7 +162,8 @@ sealed class PhysicalInput(string id)
         if (hero)
             return new("usb:" + id, Has("g502") ? name : "G502 HERO", DeviceKind.Mouse, null, Connection.Wired);
 
-        DeviceKind? hint = InputIdentity.NamedKind(name);
+        bool fs68 = InputIdentity.IsWiredFs68(name);
+        DeviceKind? hint = fs68 ? DeviceKind.Keyboard : InputIdentity.NamedKind(name);
         bool namedKeyboard = hint == DeviceKind.Keyboard;
         if ((Functions.HasFlag(InputFunctions.Other) || Has("touchpad", "touch pad", "trackpad", "触摸板",
             "触控板", "trackpoint", "touchscreen", "触摸屏")) && !namedKeyboard) return null;
@@ -175,8 +178,8 @@ sealed class PhysicalInput(string id)
         bool uncertain = Has("wireless", "bluetooth", "无线", "2.4g", "2.4 g", "双模", "三模",
             "lightspeed", "multimode", "multi-mode", "dual mode", "tri-mode");
         if (uncertain && mouse && keyboard && !namedKeyboard && !Has("g502")) return null;
-        bool wired = !uncertain && Has("wired", "有线", "usb mouse", "usb optical mouse", "usb 鼠标",
-            "usb keyboard", "usb 键盘");
+        bool wired = !uncertain && (fs68 || Has("wired", "有线", "usb mouse", "usb optical mouse",
+            "usb 鼠标", "usb keyboard", "usb 键盘"));
         return new("usb:" + id, InputIdentity.Model(name), kind, null, wired ? Connection.Wired : Connection.Usb);
     }
 }
