@@ -9,20 +9,51 @@ static partial class DeviceReader
     // Synchronous Windows HID feature calls cannot always be cancelled. Never
     // stack another poll on a blocked handle or wait indefinitely for a driver.
     static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string,long> SlowPolls = new(StringComparer.OrdinalIgnoreCase);
+    internal static bool CanPoll(UsbTarget target, long now)
+    {
+        // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
+        int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
+            target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
+        if (interval == 0) return true;
+        lock (SlowPolls)
+        {
+            if (SlowPolls.TryGetValue(target.Port.Path, out long last) && now - last < interval) return false;
+            SlowPolls[target.Port.Path] = now;
+            return true;
+        }
+    }
+
+    static HidChannel? OpenShort(UsbTarget target)
+    {
+        if (target.ShortPort == null) return null;
+        try { return new HidChannel(target with { Port = target.ShortPort, ShortPort = null }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
     static async Task<BatteryDevice[]> PollBounded(UsbTarget target)
     {
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
-        BatteryDevice[] missed = shared ? [] : [target.Reading(null)];
+        BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
+            ? [] : [target.Reading(null)];
         string path = target.Port.Path;
-        lock (Busy) if (!Busy.Add(path)) return missed;
+        lock (Busy)
+        {
+            if (Busy.Contains(path) || !CanPoll(target, Stopwatch.GetTimestamp() /
+                Math.Max(1L, Stopwatch.Frequency / 1000))) return missed;
+            Busy.Add(path);
+        }
         var work = Task.Run(async () =>
         {
             try
             {
+                if (target.Profile.Protocol == BatteryProtocol.StandardHid) return ReadStandard(target);
                 using var channel = new HidChannel(target);
-                if (shared) return await HidPlus.Read(target, channel.Send);
-                var percent = await UsbQueries.Poll(target, channel.Send);
-                return new[] { target.Reading(percent) };
+                if (shared)
+                {
+                    using var other = OpenShort(target);
+                    return await HidPlus.Read(target, channel.Send, other == null ? null : other.Send);
+                }
+                return await UsbQueries.ReadWireless(target, channel.Send, channel.Write);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or
                 OperationCanceledException or ArgumentException or InvalidOperationException)
@@ -31,7 +62,9 @@ static partial class DeviceReader
             }
             finally { lock (Busy) Busy.Remove(path); }
         });
-        var done = await Task.WhenAny(work, Task.Delay(target.Passive ? 6000 : shared ? 3500 : 1800));
+        int deadline = target.Passive ? 6000 : shared ? 4200 :
+            target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
+        var done = await Task.WhenAny(work, Task.Delay(deadline));
         return done == work ? await work : missed;
     }
 
@@ -53,7 +86,10 @@ static partial class DeviceReader
                 {
                     // Windows owns the Razer mouse input stream. Request no stream
                     // access and exchange only HID feature reports on this handle.
-                    uint access = device.Profile.Protocol == BatteryProtocol.Razer ? 0u : 0xc0000000u;
+                    uint access = device.Profile.Protocol is BatteryProtocol.Razer or BatteryProtocol.BlackSharkX
+                        or BatteryProtocol.WlMouse or BatteryProtocol.Avnera or BatteryProtocol.Stinger
+                        or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
+                        or BatteryProtocol.Dareu or BatteryProtocol.Nano8K ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) throw new IOException();
                     if (device.Listener == null) return;
@@ -70,6 +106,14 @@ static partial class DeviceReader
             catch { Dispose(); throw; }
         }
 
+        public async Task<bool> Write(byte[] request)
+        {
+            if (stream == null || target.Passive || target.Feature || request.Length != target.Port.Output) return false;
+            using var timeout = new CancellationTokenSource(300);
+            await stream.WriteAsync(request, 0, request.Length, timeout.Token);
+            return true;
+        }
+
         public async Task<byte[]?> Send(byte[]? request, Func<byte[], bool> accept, int milliseconds)
         {
             if (feature != null)
@@ -80,8 +124,17 @@ static partial class DeviceReader
                     var timer = Stopwatch.StartNew();
                     for (int attempt = 0; attempt < 12 && timer.ElapsedMilliseconds < milliseconds; attempt++)
                     {
-                        // Allow the wireless round trip before the first GET (up to 60 ms).
-                        await Task.Delay(attempt == 0 && target.Profile.Protocol == BatteryProtocol.Razer ? 65 : 12);
+                        int delay = target.Profile.Protocol switch
+                        {
+                            BatteryProtocol.Razer or BatteryProtocol.BlackSharkX => 65,
+                            BatteryProtocol.WlMouse or BatteryProtocol.Avnera => 100,
+                            BatteryProtocol.Stinger => 50,
+                            BatteryProtocol.Eweadn => 200,
+                            BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
+                                or BatteryProtocol.Dareu => 30,
+                            _ => 12
+                        };
+                        await Task.Delay(attempt == 0 ? delay : 12);
                         byte[] response = new byte[request.Length];
                         response[0] = request[0];
                         if (HidD_GetFeature(feature, response, response.Length) && accept(response)) return response;

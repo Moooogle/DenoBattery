@@ -6,8 +6,9 @@ enum Connection { Device, Receiver, Wired, Usb, BuiltIn, Dongle }
 enum ReadingAge { Current, Recent, Historical }
 
 record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
-    Connection Connection = Connection.Device, ReadingAge Age = ReadingAge.Current)
+    Connection Connection = Connection.Device, ReadingAge Age = ReadingAge.Current, bool Estimated = false)
 {
+    public string Level(int value) => (Estimated ? "~" : "") + value + "%";
     public bool Live => Age != ReadingAge.Historical;
     public bool ConnectionOnly => Connection is Connection.Wired or Connection.Usb or Connection.BuiltIn;
     public bool Online => Id.Length != 0 && (Kind == DeviceKind.Earbuds && Connection == Connection.Device ||
@@ -41,7 +42,14 @@ sealed class ReadingHistory
             else if (!d.ConnectionOnly &&
                 samples.TryGetValue(d.Id, out var last) && last.Sample.Kind == d.Kind)
             {
-                result.Add(last.Sample with { Age = Age(now - last.At) });
+                // An audio dongle may stay plugged in after the headset is switched off.
+                if (d.Kind == DeviceKind.Earbuds && d.Connection == Connection.Receiver &&
+                    now - last.At >= (UsbProfiles.IsSlowAudio(UsbProfiles.HardwareId(d.Id)) ? 300_000 : 90_000))
+                {
+                    samples.Remove(d.Id);
+                    result.Add(d);
+                }
+                else result.Add(last.Sample with { Age = Age(now - last.At) });
             }
             else result.Add(d);
         }

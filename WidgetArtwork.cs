@@ -187,7 +187,7 @@ static class WidgetArtwork
             DeviceStickers.Draw(c, device.Kind, 41, y, low);
             string name = ui.DeviceName(device);
             string? status = device.Percent == null ? ui.ConnectionLabel(device)
-                : !device.Live ? $"{ui.Last} {device.Percent}%" : null;
+                : !device.Live ? $"{ui.Last} {device.Level(device.Percent.Value)}" : null;
             if (status != null)
             {
                 float room = ValueX - NameX - note.MeasureText(status) - 12;
@@ -204,8 +204,8 @@ static class WidgetArtwork
             }
             if (device.Percent is int percent)
             {
-                BatteryBar(c, p, y, barWidth, percent, low);
-                Label(c, numbers, $"{percent}%", ValueX, y, low ? Low : Ink, true);
+                BatteryBar(c, p, y, device.Estimated ? barWidth - 10 : barWidth, percent, low);
+                Label(c, numbers, device.Level(percent), ValueX, y, low ? Low : Ink, true);
             }
             else
             {

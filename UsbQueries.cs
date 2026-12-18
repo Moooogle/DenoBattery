@@ -4,7 +4,7 @@ namespace DenoBattery;
 // report. The same transaction sequence is run against replay data in tests.
 delegate Task<byte[]?> Exchange(byte[]? request, Func<byte[], bool> accept, int milliseconds);
 
-static class UsbQueries
+static partial class UsbQueries
 {
     static byte[] Frame(int length, params byte[] bytes)
     {
@@ -74,8 +74,8 @@ static class UsbQueries
                 return r == null ? null : Math.Max(1, (r[10] * 100 + 127) / 255);
 
             case BatteryProtocol.BitMouse:
-                r = await Ask(Frame(64, 8, 0x7d, 0x72, 2, 0, 1, 7, 1),
-                    b => InputIdentity.AtkPercent(b).HasValue, 1200);
+                r = await Ask(Frame(64, 8, 0x7d, 0x72, 2, 0, d.Code == "373B:1154" ? (byte)0 : (byte)1, 7, 1),
+                    b => InputIdentity.AtkPercent(b).HasValue && (profile.Cable || b[7] > 0), 1200);
                 return r?[7];
 
             case BatteryProtocol.Compx:
@@ -127,7 +127,8 @@ static class UsbQueries
             case BatteryProtocol.Vgn:
                 var by = Frame(20, 0x13, 0x4a, 1);
                 by[19] = 0x5e;
-                r = await Ask(by, b => b.Length == 20 && Starts(b, 0x13, 0x4a, 1, 0) &&
+                r = await Ask(by, b => b.Length == 20 && (Starts(b, 0x13, 0x4a, 1, 0) ||
+                    p == BatteryProtocol.ByKeyboard && Starts(b, 0x13, 0xca, 1, 0)) &&
                     b[5] is > 0 and <= 100 && (b[6] & 0xee) == 0 && (Sum(b, 19) == b[19] ||
                     p == BatteryProtocol.ByKeyboard && b[19] == 0));
                 if (d.Code == "41E4:2004" && r != null && (r[6] & 0x10) != 0 && r[5] == 50) return null;
@@ -144,7 +145,7 @@ static class UsbQueries
 
             case BatteryProtocol.Haste:
                 r = await Ask(Frame(65, 0, 0x51), b => b.Length == 65 && Starts(b, 0, 0x51) &&
-                    b[5] is > 0 and <= 100 && b[6] <= 2, 800);
+                    (d.Code != "0951:16E1" || Starts(b,0,0x51,0,0,3)) && b[5] is > 0 and <= 100 && b[6] <= 2, 800);
                 return r?[5];
 
             case BatteryProtocol.Haste2:
@@ -176,18 +177,25 @@ static class UsbQueries
                 return r?[11];
 
             case BatteryProtocol.Eweadn:
-                if (!profile.Cable)
+                bool rk = d.Code is "372E:1019" or "372E:101F";
+                if (!profile.Cable && !rk)
                 {
                     r = await Ask(Frame(64, 3, 0x97, 0x50, 0, 0, 0x47), b => Eweadn(b, 0));
                     if (r == null || r[6] != 1) return null;
                 }
                 r = await Ask(Frame(64, 3, 0x22, 0x50, 0, 2, 0x4f, 0x81), b =>
                     Eweadn(b, 2) && b[5] == 1 && (b[6] & 127) <= 100);
+                if (r == null && !rk)
+                    r = await Ask(Frame(64, 3, 0x20, 0x50, 0, 0, 0x4f, 0x81), b =>
+                        Eweadn(b, 0) && b[3] >= 2 && (b[6] & 127) <= 100);
                 return r == null ? null : r[6] & 127;
 
             case BatteryProtocol.G3:
-                r = await Ask(Frame(65, 0, 0x55, 0xed), b => b.Length == 65 && Starts(b, 0, 0xaa, 0xed));
-                if (r == null || r[9] is not (0 or 2)) return null;
+                if (!profile.Cable)
+                {
+                    r = await Ask(Frame(65, 0, 0x55, 0xed), b => b.Length == 65 && Starts(b, 0, 0xaa, 0xed));
+                    if (r == null || r[9] is not (0 or 2)) return null;
+                }
                 r = await Ask(Frame(65, 0, 0x55, 0x30, 0xa5, 11, 0x2e, 1, 1, 1), b =>
                     b.Length == 65 && Starts(b, 0, 0xaa, 0x30) && b[9] is > 0 and <= 100 && b[10] <= 1);
                 return r?[9];
@@ -203,7 +211,7 @@ static class UsbQueries
                 var repeat = await Ask(status, Inverted);
                 return repeat != null && r.Take(13).SequenceEqual(repeat.Take(13)) ? r[11] ^ 255 : null;
 
-            default: return null;
+            default: return await WirelessLevel(d, exchange);
         }
     }
 }

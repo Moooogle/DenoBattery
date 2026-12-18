@@ -134,7 +134,8 @@ sealed class PhysicalInput(string id)
         string? code = UsbProfiles.HardwareId(id);
         // ScanAsync replaces this fallback only after matching a unique battery interface.
         if (UsbProfiles.RazerModel(code) is string receiver)
-            return new("usb:" + id, receiver, DeviceKind.Mouse, null, Connection.Dongle);
+            return new("usb:" + id, receiver, DeviceKind.Mouse, null,
+                UsbProfiles.IsCable(code) ? Connection.Usb : Connection.Dongle);
         if (UsbProfiles.Identify(id) != null) return null;
         string name = conflicting ? "" : product;
         string text = name.ToLowerInvariant();

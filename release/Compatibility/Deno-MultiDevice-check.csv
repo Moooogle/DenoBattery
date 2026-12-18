@@ -1,59 +1,59 @@
 ﻿样本来源,产品或连接方式,VID:PID,旧版入口,新版入口,新版实机测试,公开资料
 另列对照,ATK Zero 8K L0,373B:124F,进入 HID 接口检查,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 另列对照,ATK Zero 8K L1,373B:1155,进入 HID 接口检查,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-另列对照,ATK Zero 插线,373B:1154,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+另列对照,ATK Zero 插线,373B:1154,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Rapoo VT3 Max Gen 2,24AE:1417,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Redragon M916 Pro 1K,3554:F55D,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Taidu TSG808,3554:F5D5,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Redragon M915RGB-WL / M808-KS,25A7:FA07,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,SteelSeries Rival 650 Wireless,1038:1726,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,SteelSeries Rival 650 Wireless,1038:1726,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,HECATE G5M PRO,35BB:D3FB,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,WLMouse YING Magnesium,36A7:A874,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,WLMouse Beast X Mini Pro 8K,36A7:A868,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,WLMouse Beast X Mini Pro 1K,36A7:A882,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,WLMouse YING Magnesium,36A7:A874,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,WLMouse Beast X Mini Pro 8K,36A7:A868,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,WLMouse Beast X Mini Pro 1K,36A7:A882,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,ATK N9 Ultra,373B:1204,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Corsair Scimitar Elite SE Wireless,1B1C:2B00,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Corsair Scimitar Elite SE Wireless,1B1C:2B00,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,DAREU EM901X,260D:1074,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,DAREU A950 Wing,260D:1154,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,DAREU EK75 Pro,260D:0042,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Jabra Evolve3 75 · Link 390,0B0E:2E51,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,DAREU EK75 Pro,260D:0042,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Jabra Evolve3 75 · Link 390,0B0E:2E51,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,MCHOSE G3 V2,3837:4245,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,MCHOSE V9 Turbo+,3837:600A,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,AJAZZ AK820 MAX,05AC:024F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Sprime PM1,1915:AC1C,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,MOONDROP GM01 Pro,35D8:0133,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,SteelSeries Arctis Nova Pro Wireless 基站,1038:225D,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Delux M800 Pro,248A:5B2F,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Sprime PM1,1915:AC1C,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,MOONDROP GM01 Pro,35D8:0133,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,SteelSeries Arctis Nova Pro Wireless 基站,1038:225D,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Delux M800 Pro,248A:5B2F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Zaopin Z2 Mini · Compx 8K,3554:F527,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,MonsGeek M5W · ROYUAN,3151:4011,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Razer Barracuda X 2021,1532:0536,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Razer Barracuda X 2021,1532:0536,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Razer Barracuda X 2022,1532:054E,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Razer Barracuda X 2022,1532:0550,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Razer BlackShark V3 X,1532:057D,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Razer BlackShark V3 X,1532:057D,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Fantech Helios Go XD5,25A7:FA7C,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Corsair Dark Core RGB Pro SE,1B1C:1BDC,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Finalmouse UltralightX,361D:0100,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Fantech Raigor III,1EA7:0066,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Corsair Dark Core RGB Pro SE,1B1C:1BDC,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Finalmouse UltralightX,361D:0100,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Fantech Raigor III,1EA7:0066,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Solakaka SM809 Pro,04F3:026F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,HyperX Cloud Stinger Core Wireless,0951:1713,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,HyperX Cloud Core Wireless DTS,0951:173F,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,MSI VERSA 300 ELITE WIRELESS,0DB0:9E22,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,MSI Clutch GM31 Lightweight Wireless,0DB0:0D3C,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,HyperX Cloud Stinger Core Wireless,0951:1713,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,HyperX Cloud Core Wireless DTS,0951:173F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,MSI VERSA 300 ELITE WIRELESS,0DB0:9E22,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,MSI Clutch GM31 Lightweight Wireless,0DB0:0D3C,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,HyperX Pulsefire Haste 2 Core Wireless,03F0:0AB5,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,AULA HERO 68 Air,372E:106C,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Royal Kludge M3,372E:1019,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,AULA HERO 68 Air,372E:106C,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Royal Kludge M3,372E:1019,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,EWEADN S9 Pro 8K,372E:1026,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,AULA SC580,089D:062F,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,Ninjutso Ten Air,093A:EB01,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,AULA SC580,089D:062F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,Ninjutso Ten Air,093A:EB01,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,MCHOSE K7 Ultra,3837:1001,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,MCHOSE K7 V2 Ultra+,3837:1014,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Corsair Sabre V2 Pro Ultralight,1B1C:2B2A,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Chimera V2,3554:F512,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,Machenike L7 Arctic / L7 Mix,248A:FF4C,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,MCHOSE V9 Pro 2,3837:6011,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,MCHOSE V9 Pro 2,3837:6011,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,AULA F99 MAX,05AC:024F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,EPOMAKER EA75,05AC:024F,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,SteelSeries Aerox 3 Wireless CS2 Dragon Lore Edition,1038:1878,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
-上游硬件实测列表,RAWM Leviathan V4,1915:2346,跳过,跳过,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,SteelSeries Aerox 3 Wireless CS2 Dragon Lore Edition,1038:1878,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
+上游硬件实测列表,RAWM Leviathan V4,1915:2346,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,MCHOSE G98 V2,41E4:2004,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices
 上游硬件实测列表,VXE Mad R,373B:104D,跳过,进入 HID 接口检查,未进行,https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices

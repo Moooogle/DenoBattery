@@ -24,7 +24,7 @@ static class PackageChecks
                     if (AssemblyName.GetAssemblyName(dll).Version != reference.Version)
                         throw new InvalidDataException($"Binding mismatch for {dependency}");
                 }
-                else if (dependency is not ("mscorlib" or "System" or "System.Core" or "System.Net.Http" or "System.Windows.Forms" or "System.Drawing" or "System.Numerics" or "System.IO.Compression" or "System.Runtime.Serialization" or "System.Runtime.InteropServices.RuntimeInformation"))
+                else if (dependency is not ("mscorlib" or "System" or "System.Core" or "System.Net.Http" or "System.Windows.Forms" or "System.Drawing" or "System.Numerics" or "System.IO.Compression" or "System.Runtime.Serialization" or "System.Xml" or "System.Runtime.InteropServices.RuntimeInformation"))
                     throw new InvalidDataException($"Missing dependency {dependency}");
             }
             if (name != "DenoBattery") continue;

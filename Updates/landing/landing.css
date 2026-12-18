@@ -275,7 +275,15 @@ summary::after {
 .questions a {color:var(--violet);text-decoration:underline;text-underline-offset:.2em}
 footer {position:relative;isolation:isolate;padding:clamp(68px,7vw,124px) 0 clamp(170px,16vw,360px)}
 footer .wrap {width:min(84%,1088px)}
-.skyline {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center bottom;mask-image:linear-gradient(transparent,#000 69%);z-index:-1}
+.coffee-note {margin:0 auto clamp(44px,5vw,80px);width:calc(100% - 40px);text-align:center;text-wrap:balance;color:var(--text)}
+.coffee-note p span span {display:inline-block}
+.coffee-link {
+  display:inline-flex;align-items:center;gap:9px;min-height:46px;padding:8px 18px;margin-top:16px;
+  color:#393d89;background:#e9eaff;border-radius:14px;font-size:15px;font-weight:600;
+}
+.coffee-link .line {width:26px;height:24px}
+.coffee-link:hover {background:#dcdeff}
+.skyline {position:absolute;inset:auto 0 0;width:100%;height:calc(100% - 128px);object-fit:cover;object-position:center bottom;mask-image:linear-gradient(transparent,#000 69%);z-index:-1}
 @media (max-width:1200px) {
   .masthead .wrap {width:88%}
   nav {gap:24px}

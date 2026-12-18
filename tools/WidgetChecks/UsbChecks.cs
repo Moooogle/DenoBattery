@@ -1,7 +1,7 @@
 using DenoBattery;
 using System.Text;
 
-static class UsbChecks
+static partial class UsbChecks
 {
     static HidPort Port(int page, int usage, int io = 0, int feature = 0, string product = "") =>
         new(@"HID#test&MI_03", page, usage, io, io, feature, product);
@@ -161,6 +161,7 @@ static class UsbChecks
         check(cache.Merge([sonix.Reading(null)],100).Single() is {Name:"",Percent:74,Online:false},
             "历史键盘电量不会显示成 ATK Zero 或在线");
         Razer(check);
+        Wireless(check);
         Logitech(check);
     }
 

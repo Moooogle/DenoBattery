@@ -30,6 +30,9 @@ Windows 桌面常驻电量面板。电乃趴在设备列表上方，随电量变
 
 ## 设备适配与反馈
 
+- 官网首次访问跟随浏览器首选语言，中文使用简体中文，其他语言使用英文。手动切换时保存在当前浏览器。客户端独立跟随 Windows 显示语言。
+- 1.1.3 扩展了罗技、雷蛇、赛睿、HyperX、海盗船、ATK、迈从、狼蛛等设备的电量查询。只上报电压或档位的设备，换算值前显示 `~`。部分耳机和键盘会延长查询间隔，避免打断音频或唤醒设备。具体型号、连接方式和限制见[兼容性说明](USB-COMPATIBILITY.md)。
+
 - 1.1.1 增加 8 款雷蛇鼠标专用无线接收器的电量查询，包括 DeathAdder V3 Pro（1532:00B7）、DeathAdder V4 Pro、Viper V2 Pro、Viper V3 Pro、Viper V3 Pro SE、Viper V3 HyperSpeed、Basilisk V3 Pro 和 Basilisk V3 X HyperSpeed。[具体编号和验证范围](USB-COMPATIBILITY.md)以接收器为准。插线和共用 HyperPolling 接收器不启用此查询。PRO X RAPID 仍识别为有线键盘。
 - 正式版右键菜单提供「问题反馈与设备适配」。用户可预览、取消附带诊断或复制内容。只有主动发送才会提交反馈。窗口使用最近一次完成的扫描，不触发额外的硬件查询。程序不会自动上传崩溃日志。
 - 可选诊断包含版本、系统版本、设备类别、硬件编号、已知产品名、接口和协议结果、面板取舍以及七天内最近一次异常阶段和错误码。未知型号需要在说明里补充。不会附带完整设备路径、原始错误文本、蓝牙地址或序列号。详见[反馈服务](feedback/README.md)。
@@ -63,7 +66,7 @@ Windows 桌面常驻电量面板。电乃趴在设备列表上方，随电量变
 ```sh
 dotnet run --project tools/WidgetChecks -c Release
 python3 tools/package-win.py
-dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.2
+dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.3
 ```
 
 更新正常表情原画后，先运行 `dotnet run --project tools/WidgetChecks -c Release -- --cache-idle` 重新生成待机纹理，再运行检查。发布版加载绘制时实际使用的 418 × 418 预乘 BGRA 纹理，省去启动时解码整张原图的步骤。

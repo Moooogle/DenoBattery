@@ -6,6 +6,27 @@
   <meta name="theme-color" content="#252743">
   <title>电乃 Deno · Windows 外设电量小组件</title>
   <meta name="description" content="在 Windows 桌面上，一眼查看无线鼠标、键盘和耳机的剩余电量，无需打开驱动软件。">
+  <script>
+    // Select the language before the first paint, including in embedded browsers.
+    const languageKey = 'deno.language';
+    const description = document.querySelector('meta[name="description"]');
+    const chineseDescription = description.content;
+    const chineseTitle = document.title;
+    function showLanguage(lang) {
+      document.documentElement.lang = lang;
+      const english = lang === 'en';
+      document.title = english ? 'Deno · Battery widget for Windows' : chineseTitle;
+      description.content = english
+        ? 'Check your wireless mouse, keyboard and headset batteries at a glance on your Windows desktop.'
+        : chineseDescription;
+      document.querySelector('.switch')?.setAttribute('aria-label', english ? 'Battery preview' : '电量演示');
+    }
+    let preference;
+    try { preference = localStorage.getItem(languageKey); } catch {}
+    const preferred = navigator.languages?.[0] || navigator.language || 'en';
+    showLanguage(preference === 'zh-CN' || preference === 'en' ? preference :
+      (preferred.toLowerCase().split(/[-_]/)[0] === 'zh' ? 'zh-CN' : 'en'));
+  </script>
   <link rel="icon" href="$deno">
   <style>$css</style>
 </head>
@@ -44,8 +65,8 @@
   </header>
     <section class="hero">
       <div class="copy">
-        <h1><span>外设电量，一眼就好。</span><span lang="en">Battery levels at a glance.</span></h1>
-        <p class="intro"><span>在 Windows 桌面上，一眼查看<span>无线鼠标</span>、<span>键盘</span>和<span>耳机</span>的剩余电量，无需打开驱动软件。</span><span lang="en">Check your wireless mouse, keyboard and headset batteries on your Windows desktop without opening their companion apps.</span></p>
+        <h1><span>外设电量，一眼就好</span><span lang="en">Battery levels at a glance.</span></h1>
+        <p class="intro"><span>在 Windows 桌面上，一眼查看<span>无线鼠标</span>、<span>键盘</span>和<span>耳机</span>的剩余电量，无需打开驱动软件</span><span lang="en">Check your wireless mouse, keyboard and headset batteries on your Windows desktop without opening their companion apps.</span></p>
         <a class="download" href="$download" download>
           <svg aria-hidden="true"><use href="#windows"/></svg>
           <span>下载</span><span lang="en">Download</span>
@@ -143,6 +164,16 @@
     </div>
   </section>
   <footer>
+    <div class="coffee-note">
+      <p><span>如果对你有帮助，<span>欢迎请我喝杯咖啡。</span></span><span lang="en">If you find Deno useful, feel free to buy me a coffee.</span></p>
+      <a class="coffee-link" href="https://ko-fi.com/moooogle" target="_blank" rel="noopener noreferrer">
+        <svg class="line" viewBox="0 0 28 24" aria-hidden="true">
+          <path d="M3 6h17v7a8 8 0 0 1-8 8h-1a8 8 0 0 1-8-8ZM20 8h2.5a3.5 3.5 0 0 1 0 7h-2.7"/>
+          <path fill="#d74765" stroke="none" d="M11.5 17C10 15.8 7 13.7 7 11.7a2.5 2.5 0 0 1 4.5-1.5 2.5 2.5 0 0 1 4.5 1.5c0 2-3 4.1-4.5 5.3Z"/>
+        </svg>
+        <span>在 Ko-fi 支持我</span><span lang="en">Support me on Ko-fi</span>
+      </a>
+    </div>
     <img class="skyline" src="$skyline" width="2172" height="724" alt="" loading="lazy">
     <div class="wrap">
     <a class="brand" href="#top"><img src="$deno" alt="" width="40" height="40">电乃 Deno</a>
@@ -192,11 +223,11 @@
       setTimeout(() => keycap.classList.remove('pressed'), 160);
     }
   });
+  showLanguage(document.documentElement.lang);
   language.addEventListener('click', () => {
-    const english = document.documentElement.lang !== 'en';
-    document.documentElement.lang = english ? 'en' : 'zh-CN';
-    document.title = english ? 'Deno · Battery widget for Windows' : '电乃 Deno · Windows 外设电量小组件';
-    controls.setAttribute('aria-label', english ? 'Battery preview' : '电量演示');
+    const next = document.documentElement.lang === 'en' ? 'zh-CN' : 'en';
+    showLanguage(next);
+    try { localStorage.setItem(languageKey, next); } catch {}
   });
   const support = document.getElementById('support');
   document.querySelector('.help').addEventListener('click', () => {

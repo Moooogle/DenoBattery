@@ -35,12 +35,14 @@ static partial class DeviceReader
             return devices.ToArray();
 
         var ports = new List<(string Code, string Parent, HidPort Port)>();
+        var candidates = devices.Where(d => d.Connection is Connection.Usb or Connection.Wired)
+            .ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+        var inputIds = new HashSet<string?>(candidates.Keys.Select(UsbProfiles.HardwareId));
         foreach (string path in new string(paths).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var code = UsbProfiles.Identify(path);
-            if (code == null && !usbOnly) continue;
             var id = code ?? UsbProfiles.HardwareId(path);
-            if (id == null) continue;
+            if (id == null || code == null && !usbOnly && !inputIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
             {
@@ -50,8 +52,16 @@ static partial class DeviceReader
             diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
                 $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
                 (code == null ? "  无电量协议 / no battery profile" : ""));
-            if (code == null) continue;
+            if (code == null && (!inputIds.Contains(id) || caps.FeatureLength is < 2 or > 256)) continue;
             string? parent = UsbParent(path);
+            if (code == null)
+            {
+                if (parent == null || !candidates.TryGetValue("usb:" + parent, out var input) ||
+                    !StandardCollection(caps.UsagePage, caps.Usage, input.Kind) || !HasBattery(inspect)) continue;
+                ports.Add((id, parent, new(path, caps.UsagePage, caps.Usage, caps.InputLength,
+                    caps.OutputLength, caps.FeatureLength, input.Name)));
+                continue;
+            }
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
             if (parent == null && UsbProfiles.RazerModel(code) != null)
@@ -69,6 +79,13 @@ static partial class DeviceReader
         var targets = new List<UsbTarget>();
         foreach (var group in ports.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
+            if (candidates.TryGetValue("usb:" + group.Key, out var input) && UsbProfiles.Identify(group.Key) == null)
+            {
+                if (group.Count() == 1)
+                    targets.Add(new(group.First().Code, new(BatteryProtocol.StandardHid, input.Name, input.Kind),
+                        group.First().Port, InputId: input.Id));
+                continue;
+            }
             var target = UsbProfiles.Match(group.First().Code, group.Select(x => x.Port).ToArray());
             if (target == null)
             {
@@ -86,6 +103,8 @@ static partial class DeviceReader
             var values = result.Where(d => d.Percent.HasValue).Select(d => $"{d.Kind} {d.Percent}%");
             diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
                 string.Join(", ", values.DefaultIfEmpty("无有效读数 / no valid reply")));
+            if (target.InputId != null && result.Any(d => d.Percent.HasValue))
+                devices.RemoveAll(d => d.Id == target.InputId);
             devices.AddRange(result);
         }
         return devices.ToArray();
@@ -107,7 +126,7 @@ static partial class DeviceReader
             if (!CM_Get_Device_IDW(node, out id)) break;
             if (id.StartsWith(@"USB\VID_", StringComparison.OrdinalIgnoreCase) &&
                 id.IndexOf("&MI_", StringComparison.OrdinalIgnoreCase) < 0)
-                return UsbProfiles.Identify(path) == UsbProfiles.Identify(id) ? id : null;
+                return UsbProfiles.HardwareId(path) == UsbProfiles.HardwareId(id) ? id : null;
         }
         return null;
     }

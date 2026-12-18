@@ -55,9 +55,9 @@ readonly record struct UiText(bool English)
     public string Description(BatteryDevice device, int? last = null)
     {
         if (device.Age != ReadingAge.Current) last = device.Percent;
-        string value = device.Age == ReadingAge.Current && device.Percent is int n ? $"{n}%"
+        string value = device.Age == ReadingAge.Current && device.Percent is int n ? device.Level(n)
             : ConnectionLabel(device) is string connection && last is null ? connection
-            : last is int previous ? (English ? $"Last reading: {previous}%" : $"上次电量 {previous}%")
+            : last is int previous ? (English ? "Last reading: " : "上次电量 ") + device.Level(previous)
             : English ? "Battery unknown" : "暂无电量";
         if (device.Connection == Connection.Dongle && device.Percent == null && last == null)
             value = (English ? "USB receiver · " : "接收器已连接 · ") + value;
