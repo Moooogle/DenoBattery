@@ -6,7 +6,7 @@ Windows 桌面常驻电量面板。电乃趴在设备列表上方，随电量变
 
 **[下载最新版 · Windows x64](https://deno-updates-moooogle.pages.dev/download)**　[官网](https://deno-updates-moooogle.pages.dev/) · [GitHub 备用下载](https://github.com/Moooogle/DenoBattery/releases/latest) · [English quick start](QUICKSTART.txt)
 
-完整解压 ZIP 到可写的新文件夹，双击 `DenoBattery.exe`。请保留同目录的 DLL 和配置文件。电乃使用系统的 .NET Framework 4.8 或 4.8.1。通过 GitHub 下载时，在 Assets 中选择名称以 `win-x64.zip` 结尾的文件。
+中文官网下载会先尝试 GH-Proxy 加速，在浏览器中核对大小和 SHA-256，失败时改用原站。完整解压 ZIP 到可写的新文件夹，双击 `DenoBattery.exe`。请保留同目录的 DLL 和配置文件。电乃使用系统的 .NET Framework 4.8 或 4.8.1。通过 GitHub 下载时，在 Assets 中选择名称以 `win-x64.zip` 结尾的文件。
 
 ![电乃在桌面显示鼠标、键盘和耳机的电量](design/ledge/Connected-1x.png)
 
@@ -24,9 +24,11 @@ Windows 桌面常驻电量面板。电乃趴在设备列表上方，随电量变
 
 ## 软件更新
 
-1.0.2 及更早版本需要手动换到最新版一次。从 1.1.0 起，在托盘或面板菜单点击「检查更新」，可查看版本、更新内容和下载大小。正式模式默认每 24 小时最多自动检查一次，更新窗口里可以关闭。发现新版本会尝试发送一次无声托盘通知，菜单也会显示可用版本。演示模式不检查更新。
+1.0.2 及更早版本需要手动换到最新版一次。从 1.1.0 起，在托盘或面板菜单点击「检查更新」，可查看版本、更新内容和下载大小。正式模式默认每 24 小时自动检查一次，连接失败后 15 分钟重试，更新窗口里可以关闭。发现新版本会尝试发送一次无声托盘通知，菜单也会显示可用版本。演示模式不检查更新。
 
-检查只向 Cloudflare 请求统一的签名版本清单，无请求正文，不附带设备读数、反馈内容或设备标识。网络服务仍可看到来源 IP。只有点击「立即更新」才下载 ZIP，验证通过后由临时进程替换文件并重启。保持目录可写，更新期间勿移动程序。替换失败或新程序未能启动时会尝试恢复原文件。检查设置和缓存位于当前用户注册表 `Software\DenoBattery\Updates`。维护者可查看[更新站点和版本清单发布说明](Updates/README.md)。
+检查更新时会向 Cloudflare 和 GH-Proxy 请求签名版本清单，必要时直连 GitHub。请求不附带设备读数、反馈内容或设备标识。网络服务仍可看到来源 IP。只有点击「立即更新」才开始下载。从 1.2.0 起，电乃优先下载与当前版本匹配的增量补丁。没有适用补丁、文件有变动或合成失败时，自动下载完整包。下载过慢或失败时自动尝试其他线路，采用先通过校验的文件。1.1.x 升到新版仍需下载一次完整包。
+
+验证通过后由临时进程替换文件并重启。保持目录可写，更新期间勿移动程序。替换失败或新程序未能启动时会尝试恢复原文件。检查设置和缓存位于当前用户注册表 `Software\DenoBattery\Updates`。维护者可查看[更新站点和版本清单发布说明](Updates/README.md)。
 
 ## 设备适配与反馈
 
@@ -66,7 +68,7 @@ Windows 桌面常驻电量面板。电乃趴在设备列表上方，随电量变
 ```sh
 dotnet run --project tools/WidgetChecks -c Release
 python3 tools/package-win.py
-dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.3
+dotnet run --project tools/WidgetChecks -c Release -- --package release/1.2.0
 ```
 
 更新正常表情原画后，先运行 `dotnet run --project tools/WidgetChecks -c Release -- --cache-idle` 重新生成待机纹理，再运行检查。发布版加载绘制时实际使用的 418 × 418 预乘 BGRA 纹理，省去启动时解码整张原图的步骤。

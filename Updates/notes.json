@@ -1,5 +1,5 @@
 {
-  "version": "1.1.3",
-  "zh": "• 扩展罗技、雷蛇、赛睿、HyperX、海盗船、ATK、迈从、狼蛛等品牌部分键鼠和耳机的电量读取。\n• 新增标准 USB HID 电量读取。由电压或档位估算的电量会显示 ~。\n• 降低部分耳机和键盘的查询频率，减少对音频和休眠的影响。",
-  "en": "• Added battery support for select mice, keyboards and headsets from Logitech, Razer, SteelSeries, HyperX, Corsair, ATK, MCHOSE, AULA and others.\n• Read standard USB HID battery reports. Estimates based on voltage or charge levels are marked with ~.\n• Poll some headsets and keyboards less often to reduce audio interruptions and wake-ups."
+  "version": "1.2.0",
+  "zh": "• 新增 GitHub 加速线路，检查更新和下载都可自动切换。\n• 从 1.1.x 升级需要下载一次完整包。装好后，后续更新优先下载匹配的增量补丁，无法使用时自动改用完整包。",
+  "en": "• Check for updates and download files via multiple routes, including GH-Proxy.\n• Updating from 1.1.x requires one full download. Future updates prefer a matching patch and use the full package if needed."
 }

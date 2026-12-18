@@ -7,16 +7,22 @@ using System.Text.RegularExpressions;
 
 namespace DenoBattery;
 
+readonly record struct UpdateProgress(bool Delta, string Route, int Percent);
+
 [DataContract]
 sealed class UpdateFeed
 {
     internal const string Host = "https://deno-updates-moooogle.pages.dev";
+    internal const string Accelerator = "https://gh-proxy.org/";
+    internal const string GitHubFeed = "https://github.com/Moooogle/DenoBattery/releases/latest/download/stable.txt";
+    internal string Route { get; private set; } = "Cloudflare";
     internal const int MaxFeed = 32768, MaxZip = 25 * 1024 * 1024;
     internal static readonly Version Current = new(typeof(UpdateFeed).Assembly.GetName().Version!.ToString(3));
     [DataMember] string product = "";
     [DataMember] string version = "";
     [DataMember] string sha256 = "";
     [DataMember] string mirror = "";
+    [DataMember] Patch[]? patches = null;
     [DataMember] internal int size;
     [DataMember] internal string zh = "";
     [DataMember] internal string en = "";
@@ -24,6 +30,20 @@ sealed class UpdateFeed
     internal bool Available => Version > Current && size > 0;
     internal string Archive => $"Deno-{version}-win-x64.zip";
     internal byte[] Signed = [];
+
+    [DataContract]
+    internal sealed class Patch
+    {
+        [DataMember] internal string from = "";
+        [DataMember] internal int size;
+        [DataMember] internal string sha256 = "";
+        internal string Name(Version target) => $"Deno-{from}-to-{target}-win-x64.delta";
+        internal void Verify(byte[] bytes) => VerifyHash(bytes, size, sha256);
+    }
+
+    internal IEnumerable<Patch> Patches => patches ?? [];
+    internal Patch? PatchFor(Version source) => Patches.FirstOrDefault(p => p.from == source.ToString());
+    internal Patch? ApplicablePatch => PatchFor(Current);
 
     // One response contains the detached signature line and exact UTF-8 JSON bytes.
     internal static UpdateFeed Verify(byte[] bytes)
@@ -47,15 +67,26 @@ sealed class UpdateFeed
         if (feed.product != "DenoBattery-win-x64-v1" || !Version.TryParse(feed.version, out var v) ||
             v.Build < 0 || v.Revision >= 0 || v.ToString(3) != feed.version ||
             feed.size < 0 || feed.size > MaxZip ||
-            (feed.size == 0 ? feed.sha256 != "" : !Regex.IsMatch(feed.sha256, @"\A[0-9a-f]{64}\z")) ||
+            (feed.size == 0 ? feed.sha256 != "" : !ValidHash(feed.sha256)) ||
             string.IsNullOrWhiteSpace(feed.zh) || string.IsNullOrWhiteSpace(feed.en) ||
             (feed.mirror != "" && !Regex.IsMatch(feed.mirror, @"\A[A-Za-z0-9_-]{1,100}\z")))
             throw new InvalidDataException();
+        var sources = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var patch in feed.Patches)
+            if (patch == null || !Version.TryParse(patch.from, out var from) ||
+                from.Build < 0 || from.Revision >= 0 || from.ToString(3) != patch.from ||
+                from >= v || !sources.Add(patch.from) || patch.size <= 0 || patch.size >= feed.size ||
+                !ValidHash(patch.sha256))
+                throw new InvalidDataException();
         feed.Signed = bytes;
         return feed;
     }
 
-    internal void VerifyZip(byte[] archive)
+    private static bool ValidHash(string hash) => hash != null && Regex.IsMatch(hash, @"\A[0-9a-f]{64}\z");
+
+    internal void VerifyZip(byte[] archive) => VerifyHash(archive, size, sha256);
+
+    private static void VerifyHash(byte[] archive, int size, string sha256)
     {
         using var hash = SHA256.Create();
         if (size == 0 || archive.Length != size ||
@@ -67,63 +98,96 @@ sealed class UpdateFeed
 
     private static HttpClient Client() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
-    internal static async Task<UpdateFeed> Check(CancellationToken token, HttpClient? client = null)
+    internal static async Task<UpdateFeed> Check(CancellationToken token, HttpClient? client = null,
+        Func<byte[], UpdateFeed>? verify = null)
     {
         using var own = client == null ? Client() : null;
-        return Verify(await Fetch(client ?? own!, Host + "/stable.txt", MaxFeed, 12, null, token).ConfigureAwait(false));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        async Task<UpdateFeed?> Read(string url)
+        {
+            try
+            {
+                var bytes = await UpdateTransfer.Fetch(client ?? own!, url, MaxFeed, 12, null, stop.Token)
+                    .ConfigureAwait(false);
+                var feed = verify == null ? Verify(bytes) : verify(bytes);
+                feed.Route = UpdateTransfer.Route(url);
+                return feed;
+            }
+            catch (Exception e) when (UpdateTransfer.CanRetry(e) || e is FormatException or SerializationException or ArgumentException)
+            { return null; }
+        }
+        token.ThrowIfCancellationRequested();
+        // A cached mirror may lag behind Pages. Give the other signed response a
+        // short chance to supersede it without blocking on an unreachable host.
+        var pending = new List<Task<UpdateFeed?>> { Read(Host + "/stable.txt"), Read(Accelerator + GitHubFeed) };
+        UpdateFeed? best = null;
+        try
+        {
+            while (pending.Count != 0)
+            {
+                var task = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(task);
+                var next = await task.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (next == null) continue;
+                if (best == null || next.Version > best.Version) best = next;
+                if (pending.Count != 0 && best.Version >= Current)
+                {
+                    var other = pending[0];
+                    if (await Task.WhenAny(other, Task.Delay(1500, token)).ConfigureAwait(false) != other) break;
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            if (best == null || best.Version < Current)
+            {
+                var direct = await Read(GitHubFeed).ConfigureAwait(false);
+                if (direct != null && (best == null || direct.Version > best.Version)) best = direct;
+            }
+            token.ThrowIfCancellationRequested();
+            return best ?? throw new HttpRequestException("No verified update manifest");
+        }
+        finally { stop.Cancel(); }
     }
 
-    internal async Task<byte[]> Download(IProgress<int> progress, CancellationToken token, HttpClient? client = null)
+    internal async Task DownloadAndPrepare(IProgress<UpdateProgress> progress, CancellationToken token,
+        Action<byte[]> prepare, HttpClient? client = null, Version? installed = null)
     {
-        if (!Available) throw new InvalidOperationException();
+        var source = installed ?? Current;
+        if (Version <= source || size == 0) throw new InvalidOperationException();
+        token.ThrowIfCancellationRequested();
         using var own = client == null ? Client() : null;
-        client ??= own!;
-        byte[] data;
-        try { data = await Fetch(client, Host + "/" + Archive, size, 120, progress, token).ConfigureAwait(false); }
-        catch (Exception e) when (mirror != "" && !token.IsCancellationRequested &&
-            e is HttpRequestException or IOException or OperationCanceledException)
+        async Task<byte[]> Download(Patch? patch)
         {
-            data = await Fetch(client, $"https://github.com/Moooogle/{mirror}/releases/download/v{version}/{Archive}",
-                size, 120, progress, token, true).ConfigureAwait(false);
+            string name = patch?.Name(Version) ?? Archive;
+            int bytes = patch?.size ?? size;
+            string pages = Host + "/" + name;
+            string github = $"https://github.com/Moooogle/{mirror}/releases/download/v{version}/{name}";
+            string[] urls = mirror == "" ? [pages] : Route switch {
+                "GH-Proxy" => [Accelerator + github, pages, github],
+                "GitHub" => [github, Accelerator + github, pages],
+                _ => [pages, Accelerator + github, github]
+            };
+            return await UpdateTransfer.Download(client ?? own!, urls,
+                bytes, patch == null ? VerifyZip : patch.Verify,
+                (percent, route) => progress.Report(new(patch != null, route, percent)), token,
+                timeoutSeconds: 30 + bytes / 65536).ConfigureAwait(false);
         }
-        VerifyZip(data);
-        return data;
-    }
 
-    private static async Task<byte[]> Fetch(HttpClient client, string url, int limit, int seconds, IProgress<int>? progress,
-        CancellationToken token, bool github = false)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
-        var uri = new Uri(url);
-        for (int redirect = 0; redirect < 4; redirect++)
+        if (PatchFor(source) is { } patch)
         {
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
-            if (github && (int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is Uri next)
+            byte[]? delta = null;
+            try { delta = await Download(patch).ConfigureAwait(false); }
+            catch (Exception e) when (UpdateTransfer.CanRetry(e)) { token.ThrowIfCancellationRequested(); }
+            if (delta != null)
             {
-                uri = new Uri(uri, next);
-                if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length > 0 ||
-                    uri.Host is not ("github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
-                    throw new InvalidDataException();
-                continue;
+                token.ThrowIfCancellationRequested();
+                try { prepare(delta); return; }
+                // Only a rejection before the helper is allowed to replace files can retry.
+                catch (InvalidDataException) { token.ThrowIfCancellationRequested(); }
             }
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException();
-            using var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-            using var abort = timeout.Token.Register(input.Dispose);
-            using var output = new MemoryStream(limit);
-            byte[] buffer = new byte[65536];
-            int previous = -1, count;
-            while ((count = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
-            {
-                if (output.Length + count > limit) throw new InvalidDataException();
-                output.Write(buffer, 0, count);
-                int value = (int)(output.Length * 100 / limit);
-                if (previous != value) progress?.Report(previous = value);
-            }
-            timeout.Token.ThrowIfCancellationRequested();
-            return output.ToArray();
         }
-        throw new HttpRequestException();
+        var full = await Download(null).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        prepare(full);
     }
 }

@@ -15,9 +15,12 @@ Open 语言 / Language to switch between English, 简体中文 and the Windows d
 Your choice applies immediately and is saved for both live and demo modes.
 
 Starting with 1.1.0, choose Check for updates in the tray or panel menu.
-Live mode checks Cloudflare daily without sending device data. Turn this off
-in the update window. Only Update now downloads, verifies and installs a ZIP
-and restarts Deno. A GitHub mirror may be used if the download fails.
+Live mode checks daily via Cloudflare and GH-Proxy, with GitHub as a fallback.
+No device readings are sent. Turn this off
+in the update window. Only Update now downloads and installs an update.
+From 1.2.0, Deno prefers a small patch for your version and downloads the full
+package if needed. Slow or failed downloads can switch routes automatically.
+Deno verifies the update before replacing files and restarting.
 Keep the app in a writable folder. Demo mode does not check for updates.
 
 Move the pointer across or near the panel. Deno looks first, then gently turns her head.
@@ -63,9 +66,10 @@ It does not upload anything or use cached battery levels.
 重置位置或刷新。选择菜单最下方的「退出电乃」可完全关闭程序。
 语言切换立即生效，演示和正式模式共用当前用户的选择。
 
-从 1.1.0 起，在托盘或面板菜单选择「检查更新」。正式版默认每天向 Cloudflare
-查询一次版本信息，不附带设备数据。可在更新窗口关闭自动检查。演示模式不检查。
-点击「立即更新」才会下载、校验、安装并重启电乃。主下载失败时可使用 GitHub 备用源。
+从 1.1.0 起，在托盘或面板菜单选择「检查更新」。默认每天通过 Cloudflare 和
+GH-Proxy 查询版本，必要时直连 GitHub，不附带设备数据。可关闭自动检查。演示模式不检查。
+点击「立即更新」才会下载、校验、安装并重启电乃。从 1.2.0 起，优先下载适合当前版本的
+增量补丁，无法使用时自动下载完整包。下载过慢或失败时会自动尝试其他线路。
 请将电乃放在自己有写入权限的文件夹中。更新会保留语言、位置和登录自启设置。
 
 正式模式每 30 秒刷新，首次运行会开启登录自启。删除程序前请先关闭自启。

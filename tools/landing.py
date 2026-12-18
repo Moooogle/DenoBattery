@@ -10,8 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'Updates' / 'landing'
 
 
-def render_landing(site, archive, *, standalone=False):
+def render_landing(site, archive, *, standalone=False, mirror=None):
     values = {'download': escape(archive, quote=True)}
+    values['mirror'] = json.dumps(mirror, separators=(',', ':'))
     motion = SOURCE / 'motion'
     dist = motion / 'dist'
     images = [SOURCE / name for name in ('deno.png', 'window.webp', 'portrait.webp',
@@ -49,8 +50,9 @@ if __name__ == '__main__':
     if (feed['version'] != notes['version'] or feed['size'] != len(data)
             or feed['sha256'] != hashlib.sha256(data).hexdigest()):
         raise SystemExit('The local ZIP does not match the release metadata.')
-    render_landing(site, '/download')
+    mirror = dict(name=archive, size=feed['size'], sha256=feed['sha256'], version=feed['version']) if feed['mirror'] == 'DenoBattery' else None
+    render_landing(site, '/download', mirror=mirror)
     preview = ROOT / 'design' / 'landing'
     preview.mkdir(exist_ok=True)
-    render_landing(preview, 'https://deno-updates-moooogle.pages.dev/download', standalone=True)
+    render_landing(preview, 'https://deno-updates-moooogle.pages.dev/download', standalone=True, mirror=mirror)
     print(preview / 'index.html')

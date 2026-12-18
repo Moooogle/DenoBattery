@@ -5,9 +5,10 @@ using System.Windows.Forms;
 namespace DenoBattery;
 
 // Start a temporary copy of the current EXE. It uses only Framework assemblies.
-// The original tray stays alive until this copy has independently verified and unpacked the ZIP.
+// The original tray stays alive until this copy has independently verified and staged every file.
 static class UpdateProcess
 {
+    const int PatchRejected = 2;
     private static string Work(string root, string id) => Path.Combine(root, ".deno-update-" + id);
     private static string Event(string id) => @"Local\DenoUpdate-" + id;
     private static Process Start(string folder, string args) => Process.Start(new ProcessStartInfo {
@@ -26,7 +27,7 @@ static class UpdateProcess
             foreach (string file in new[] { PortableUpdate.Exe, PortableUpdate.Exe + ".config" })
                 File.Copy(Path.Combine(root, file), Path.Combine(work, file));
             File.WriteAllBytes(Path.Combine(work, "stable.txt"), feed.Signed);
-            File.WriteAllBytes(Path.Combine(work, "package.zip"), bytes);
+            File.WriteAllBytes(Path.Combine(work, bytes.Length == feed.size ? "package.zip" : "package.delta"), bytes);
             token.ThrowIfCancellationRequested();
             using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, Event(id));
             using var accepted = new EventWaitHandle(false, EventResetMode.ManualReset, Event(id) + "-go");
@@ -42,6 +43,7 @@ static class UpdateProcess
                     accepted.Set();
                     return;
                 }
+                if (helper.HasExited && helper.ExitCode == PatchRejected) throw new InvalidDataException();
                 throw new IOException();
             }
             catch
@@ -71,11 +73,19 @@ static class UpdateProcess
             using var ready = EventWaitHandle.OpenExisting(Event(id));
             using var accepted = EventWaitHandle.OpenExisting(Event(id) + "-go");
             string manifest = Path.Combine(work.FullName, "stable.txt");
-            string archive = Path.Combine(work.FullName, "package.zip");
             if (new FileInfo(manifest).Length > UpdateFeed.MaxFeed) return 1;
             var feed = UpdateFeed.Verify(File.ReadAllBytes(manifest));
-            if (!feed.Available || new FileInfo(archive).Length != feed.size) return 1;
-            PortableUpdate.Unpack(feed, File.ReadAllBytes(archive), Path.Combine(work.FullName, "new"));
+            if (!feed.Available) return 1;
+            string archive = Path.Combine(work.FullName, "package.delta");
+            bool delta = File.Exists(archive);
+            if (!delta) archive = Path.Combine(work.FullName, "package.zip");
+            try
+            {
+                if (new FileInfo(archive).Length != (delta ? feed.ApplicablePatch?.size : feed.size))
+                    throw new InvalidDataException();
+                PortableUpdate.Unpack(feed, File.ReadAllBytes(archive), Path.Combine(work.FullName, "new"), root);
+            }
+            catch (Exception) when (delta) { return PatchRejected; }
             ready.Set();
             if (!accepted.WaitOne(10000) || !parent.WaitForExit(30000)) return 1;
         }
@@ -152,7 +162,7 @@ static class UpdateProcess
                 if (!Directory.Exists(work) || (File.GetAttributes(work) & FileAttributes.ReparsePoint) != 0) return;
                 if (!File.Exists(Path.Combine(work, "finished"))) continue;
                 File.Delete(Path.Combine(work, PortableUpdate.Exe));
-                foreach (var name in new[] { "package.zip", "stable.txt", PortableUpdate.Exe + ".config" })
+                foreach (var name in new[] { "package.zip", "package.delta", "stable.txt", PortableUpdate.Exe + ".config" })
                     File.Delete(Path.Combine(work, name));
                 foreach (string sub in new[] { "backup", "new" })
                 {

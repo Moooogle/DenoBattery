@@ -41,13 +41,17 @@ sealed class UpdateWindow
     private Task<UpdateFeed> Begin()
     {
         if (pending != null) return pending;
-        last = DateTime.UtcNow.Ticks;
+        // Back off for 15 minutes on failure. Only a verified response
+        // should suppress automatic checks for an entire day.
+        last = DateTime.UtcNow.Ticks - TimeSpan.TicksPerDay + TimeSpan.FromMinutes(15).Ticks;
         Save("LastCheckUtc", last, RegistryValueKind.QWord);
         return pending = Task.Run(() => UpdateFeed.Check(CancellationToken.None));
     }
 
     private void Remember(UpdateFeed feed)
     {
+        last = DateTime.UtcNow.Ticks;
+        Save("LastCheckUtc", last, RegistryValueKind.QWord);
         Latest = feed;
         Save("Feed", feed.Signed, RegistryValueKind.Binary);
     }
@@ -107,6 +111,13 @@ sealed class UpdateWindow
         bool updating = false, restart = false;
         using var cancel = new CancellationTokenSource();
         UpdateFeed? offer = null;
+        string PackageLabel(UpdateFeed feed, bool delta)
+        {
+            int bytes = delta ? feed.ApplicablePatch!.size : feed.size;
+            string size = bytes < 1048576 ? $"{Math.Ceiling(bytes / 1024.0)} KB" : $"{bytes / 1048576.0:F1} MB";
+            string kind = delta ? T("增量更新", "Patch") : T("完整包", "Full");
+            return $"v{UpdateFeed.Current}  →  v{feed.Version}     ·     {kind} {size}";
+        }
         async Task CheckNow()
         {
             heading.Text = T("正在检查更新…", "Checking for updates…");
@@ -121,14 +132,15 @@ sealed class UpdateWindow
                 var feed = await task;
                 if (window.IsDisposed) return;
                 Remember(feed);
+                status.Text = T("版本来源 · ", "Checked via ") + feed.Route;
                 notes.Text = (en ? feed.en : feed.zh).Replace("\r\n","\n").Replace("\n","\r\n");
                 if (feed.Available)
                 {
                     offer = feed;
                     Seen(feed);
                     heading.Text = T("电乃有新版本啦！", "An update is available");
-                    version.Text += $"  →  v{feed.Version}     ·     {feed.size / 1048576.0:F1} MB";
-                    status.Text = T("更新后将自动重启电乃，保留你的设置和面板位置。", "Deno will restart with your settings and panel position intact.");
+                    version.Text = PackageLabel(feed, feed.ApplicablePatch != null);
+                    status.Text = feed.Route + " · " + T("更新后自动重启，保留设置和面板位置。", "Deno will restart and keep your settings.");
                     action.Text = T("立即更新", "Update now");
                     close.Text = T("稍后再说", "Later");
                 }
@@ -165,14 +177,22 @@ sealed class UpdateWindow
             status.Text = T("正在下载…", "Downloading…");
             try
             {
-                var progress = new Progress<int>(value => {
+                var progress = new Progress<UpdateProgress>(p => {
                     if (window.IsDisposed || !updating || cancel.IsCancellationRequested) return;
-                    bar.Value = value;
-                    status.Text = value < 100 ? T($"正在下载… {value}%", $"Downloading… {value}%")
-                        : T("正在验证更新包…", "Verifying the update…");
+                    if (p.Percent == 0) version.Text = PackageLabel(offer, p.Delta);
+                    bar.Value = p.Percent;
+                    if (p.Percent == 100)
+                    {
+                        status.Text = p.Delta ? T("正在合成并验证新版…", "Rebuilding and verifying files…")
+                            : T("正在验证更新包…", "Verifying the update…");
+                        return;
+                    }
+                    string message = !p.Delta && offer.ApplicablePatch != null ? T("已改用完整包", "Downloading the full package")
+                        : T("正在下载", "Downloading");
+                    status.Text = $"{message}… {p.Percent}%  ·  {p.Route}";
                 });
-                var data = await offer.Download(progress, cancel.Token);
-                await Task.Run(() => UpdateProcess.Prepare(offer, data, en, cancel.Token));
+                await Task.Run(() => offer.DownloadAndPrepare(progress, cancel.Token,
+                    data => UpdateProcess.Prepare(offer, data, en, cancel.Token)));
                 restart = true;
             }
             catch (Exception)

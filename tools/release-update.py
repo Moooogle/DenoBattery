@@ -13,6 +13,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 from landing import render_landing
+from update_delta import release_deltas
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
@@ -40,9 +41,12 @@ flags = ['--no-restore'] if args.no_restore else []
 subprocess.run([sys.executable, 'tools/package-win.py', *flags], check=True)
 archive = root / 'release' / f'Deno-{version}-win-x64.zip'
 data = b'' if args.metadata_only else archive.read_bytes()
+deltas = list(release_deltas(root / 'release', version, data)) if data else []
+patches = [{'from': source, 'size': len(patch), 'sha256': hashlib.sha256(patch).hexdigest()}
+           for source, name, patch in deltas]
 body = json.dumps(dict(product='DenoBattery-win-x64-v1', version=version,
                        size=len(data), sha256=hashlib.sha256(data).hexdigest() if data else '',
-                       mirror=args.github_repo, zh=notes['zh'], en=notes['en']),
+                       mirror=args.github_repo, zh=notes['zh'], en=notes['en'], patches=patches),
                   ensure_ascii=False, separators=(',', ':')).encode()
 signature = subprocess.check_output(['openssl', 'dgst', '-sha256', '-sign', key], input=body)
 signed = base64.b64encode(signature) + b'\n' + body
@@ -56,15 +60,25 @@ with tempfile.TemporaryDirectory(dir=root/'obj') as temp:
     (site/'404.html').write_text('Not found')
     if data:
         (site/archive.name).write_bytes(data)
+        for source, name, patch in deltas:
+            (site/name).write_bytes(patch)
+            print('Delta', name, len(patch), 'bytes', hashlib.sha256(patch).hexdigest(), flush=True)
         (site/'_redirects').write_text(f'/download /{archive.name} 302\n', encoding='utf-8')
-        render_landing(site, '/download')
+        mirror = dict(name=archive.name, size=len(data), sha256=hashlib.sha256(data).hexdigest(), version=version)
+        render_landing(site, '/download', mirror=mirror if args.github_repo == 'DenoBattery' else None)
     subprocess.run(['dotnet', 'build', 'tools/WidgetChecks', '-c', 'Release', *flags,
                     '-m:1', '-p:UseSharedCompilation=false'], check=True)
     subprocess.run(['dotnet', 'tools/WidgetChecks/bin/Release/net10.0/WidgetChecks.dll',
                     '--release', str(archive.parent/version), str(site)], check=True)
+    for stale in dest.glob(f'Deno-*-to-{version}-win-x64.delta'):
+        if not (site/stale.name).exists():
+            stale.unlink()
     for file in site.iterdir():
         shutil.copyfile(file, dest/file.name)
     print('Verified', dest, flush=True)
+    if args.github_repo:
+        print('GitHub Release assets:', ' '.join(['stable.txt', archive.name, *(name for _, name, _ in deltas)]),
+              flush=True)
     if args.publish:
         wrangler = os.environ.get('WRANGLER', 'wrangler')
         subprocess.run([wrangler, 'pages', 'deploy', str(site), '--project-name', project, '--branch', 'main'],

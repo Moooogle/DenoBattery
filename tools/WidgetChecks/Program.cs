@@ -8,6 +8,11 @@ static void Check(bool ok, string name)
     Console.WriteLine($"PASS  {name}");
 }
 
+if (args is ["--online-update", var site, var sourceVersion])
+{
+    UpdateChecks.Online(site, sourceVersion, Check);
+    return;
+}
 if (args is ["--usb-ids"])
 {
     foreach (var id in UsbProfiles.Codes)

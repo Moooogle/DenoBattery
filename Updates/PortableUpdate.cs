@@ -6,6 +6,7 @@ namespace DenoBattery;
 static class PortableUpdate
 {
     internal const string Exe = "DenoBattery.exe";
+    internal const int MaxUnpacked = 96 * 1024 * 1024;
     // This list is also the boundary of the files an update can change.
     internal static readonly string[] Files = [
         Exe, Exe + ".config", "SkiaSharp.dll", "libSkiaSharp.dll", "System.Buffers.dll",
@@ -14,12 +15,26 @@ static class PortableUpdate
         "Support/Check-Startup.cmd"
     ];
 
-    internal static void Unpack(UpdateFeed feed, byte[] data, string folder)
+    internal static void Unpack(UpdateFeed feed, byte[] data, string folder, string? root = null, Version? from = null)
+    {
+        if (data.Length == feed.size) UnpackZip(feed, data, folder);
+        else
+        {
+            var patch = feed.PatchFor(from ?? UpdateFeed.Current);
+            if (root == null || patch == null) throw new InvalidDataException();
+            patch.Verify(data);
+            UpdateDelta.Restore(data, root, folder);
+        }
+        if (AssemblyName.GetAssemblyName(Path.Combine(folder, Exe)).Version!.ToString(3)
+            != feed.Version.ToString()) throw new InvalidDataException();
+    }
+
+    private static void UnpackZip(UpdateFeed feed, byte[] data, string folder)
     {
         feed.VerifyZip(data);
         using var zip = new ZipArchive(new MemoryStream(data, false), ZipArchiveMode.Read);
         var remaining = new HashSet<string>(Files, StringComparer.Ordinal);
-        long budget = 96 * 1024 * 1024;
+        long budget = MaxUnpacked;
         Directory.CreateDirectory(Path.Combine(folder, "Support"));
         foreach (var entry in zip.Entries)
         {
@@ -37,8 +52,7 @@ static class PortableUpdate
             }
             if (target.Length != entry.Length) throw new InvalidDataException();
         }
-        if (remaining.Count != 0 || AssemblyName.GetAssemblyName(Path.Combine(folder, Exe)).Version!.ToString(3)
-            != feed.Version.ToString()) throw new InvalidDataException();
+        if (remaining.Count != 0) throw new InvalidDataException();
     }
 
     internal static void CheckDirectory(string root)
