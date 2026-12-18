@@ -130,6 +130,9 @@ sealed class PhysicalInput(string id)
             return mobile && internalPort && Functions == InputFunctions.Keyboard ? InputIdentity.BuiltIn : null;
 
         string? code = UsbProfiles.HardwareId(id);
+        // ScanAsync replaces this fallback only after matching a unique battery interface.
+        if (UsbProfiles.RazerModel(code) is string receiver)
+            return new("usb:" + id, receiver, DeviceKind.Mouse, null, Connection.Dongle);
         if (UsbProfiles.Identify(id) != null) return null;
         string name = conflicting ? "" : product;
         string text = name.ToLowerInvariant();
@@ -138,9 +141,10 @@ sealed class PhysicalInput(string id)
         // These IDs classify only. They never enable battery queries or vendor writes.
         if (code == "046D:C35B")
             return new("usb:" + id, "PRO X RAPID", DeviceKind.Keyboard, null, Connection.Wired);
-        if (code is "1532:00B6" or "1532:00B7")
-            return new("usb:" + id, "Razer DeathAdder V3 Pro", DeviceKind.Mouse, null,
-                code == "1532:00B7" ? Connection.Dongle : Connection.Usb);
+        if (code is "1532:00B6" or "1532:00C2")
+            return new("usb:" + id, "Razer DeathAdder V3 Pro", DeviceKind.Mouse, null, Connection.Usb);
+        if (code == "1532:00C3")
+            return new("usb:" + id, "Razer DeathAdder V3 Pro", DeviceKind.Mouse, null, Connection.Dongle);
         if (code == "1532:00B3") return null; // Shared HyperPolling dongle.
         if (Has("receiver", "dongle", "接收器", "unifying", "logi bolt", "transceiver", "kvm",
             "headset", "headphone", "耳机", "gamepad", "joystick", "controller", "手柄", "webcam",

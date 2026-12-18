@@ -5,7 +5,7 @@ namespace DenoBattery;
 enum BatteryProtocol
 {
     BitMouse, Compx, Areson, AresonSteps, Rapoo, Solakaka, Sonix, F99, ByKeyboard,
-    Vgn, MonsGeek, Haste, Haste2, V9, A7, NearLink, L7Mix, Eweadn, K7, MHub, G3, HidPlus
+    Vgn, MonsGeek, Haste, Haste2, V9, A7, NearLink, L7Mix, Eweadn, K7, MHub, G3, HidPlus, Razer
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -20,14 +20,16 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
 {
     public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
-        or BatteryProtocol.Eweadn or BatteryProtocol.K7 || Listener != null;
+        or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer || Listener != null;
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
         if (name.Length == 0 && Port.Product.IndexOf("dongle", StringComparison.OrdinalIgnoreCase) < 0 &&
             Port.Product.IndexOf("receiver", StringComparison.OrdinalIgnoreCase) < 0)
             name = InputIdentity.Model(Port.Product);
-        return new(Port.Path, level.HasValue ? name : "", Profile.Kind, level, Connection.Receiver);
+        // A dedicated Razer receiver identifies the model even when the mouse sleeps.
+        return new(Port.Path, level.HasValue || Profile.Protocol == BatteryProtocol.Razer ? name : "",
+            Profile.Kind, level, Connection.Receiver);
     }
 }
 
@@ -37,6 +39,10 @@ static class UsbProfiles
     public static IEnumerable<string> Codes => Profiles.Keys;
     public static string? Identify(string path) =>
         HardwareId(path) is string code && Profiles.ContainsKey(code) ? code : null;
+
+    public static string? RazerModel(string? code) =>
+        code != null && Profiles.TryGetValue(code, out var profile) && profile.Protocol == BatteryProtocol.Razer
+            ? profile.Model : null;
 
     public static string? HardwareId(string path)
     {
@@ -59,6 +65,14 @@ static class UsbProfiles
         }
         Add(BatteryProtocol.BitMouse, "373B:124F 373B:1155", "ATK Zero");
         Add(BatteryProtocol.BitMouse, "373B:1216 373B:12CD");
+        Add(BatteryProtocol.Razer, "1532:00B7", "Razer DeathAdder V3 Pro");
+        Add(BatteryProtocol.Razer, "1532:00BF", "Razer DeathAdder V4 Pro");
+        Add(BatteryProtocol.Razer, "1532:00A6", "Razer Viper V2 Pro");
+        Add(BatteryProtocol.Razer, "1532:00B8", "Razer Viper V3 HyperSpeed");
+        Add(BatteryProtocol.Razer, "1532:00C1", "Razer Viper V3 Pro");
+        Add(BatteryProtocol.Razer, "1532:00DF", "Razer Viper V3 Pro SE");
+        Add(BatteryProtocol.Razer, "1532:00AB", "Razer Basilisk V3 Pro");
+        Add(BatteryProtocol.Razer, "1532:00B9", "Razer Basilisk V3 X HyperSpeed");
         Add(BatteryProtocol.HidPlus, "046D:C52B 046D:C532 046D:C548 046D:C539 046D:C53A 046D:C53F 046D:C541 046D:C547 046D:C54D 046D:C54F");
         Add(BatteryProtocol.Compx, "3554:F508 3554:F507+ 3710:5406 3710:3414+ 3554:F58C+ 35BB:D017");
         Add(BatteryProtocol.Compx, "3554:F55D", "Redragon M916 Pro");
@@ -112,6 +126,10 @@ static class UsbProfiles
         if (!Profiles.TryGetValue(code, out var profile)) return null;
         bool Accept(HidPort p) => profile.Protocol switch
         {
+            // Only MI_00 carries this unnumbered 90-byte feature. MI_01 can
+            // expose another mouse collection without a feature report.
+            BatteryProtocol.Razer => p.Interface(0) && p.Is(1, 2) &&
+                p.Input == 9 && p.Output == 0 && p.Feature == 91,
             BatteryProtocol.HidPlus => p.Duplex(20) && (p.Is(0xff00, 2) || p.Is(0xff43, 0x602)),
             BatteryProtocol.MHub => p.Duplex(64) && p.Is(profile.Kind == DeviceKind.Keyboard ? 0xff80 : 0xff01, 1),
             BatteryProtocol.G3 => p.Is(0xff01, 0x10) && p.Duplex(65) &&

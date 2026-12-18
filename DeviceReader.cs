@@ -51,11 +51,18 @@ static partial class DeviceReader
                 $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
                 (code == null ? "  无电量协议 / no battery profile" : ""));
             if (code == null) continue;
-            string parent = UsbParent(path) ?? path;
+            string? parent = UsbParent(path);
+            // Keep the connection-only fallback if the mouse collection cannot
+            // be tied to one physical receiver. Never merge two by model alone.
+            if (parent == null && UsbProfiles.RazerModel(code) != null)
+            {
+                diagnostic($"{id}  接口不匹配或不唯一 / skipped");
+                continue;
+            }
             byte[] name = new byte[256];
             string model = HidD_GetProductString(inspect, name, name.Length)
                 ? System.Text.Encoding.Unicode.GetString(name).TrimEnd('\0').Trim() : "";
-            ports.Add((code, parent, new(path, caps.UsagePage, caps.Usage, caps.InputLength,
+            ports.Add((code, parent ?? path, new(path, caps.UsagePage, caps.Usage, caps.InputLength,
                 caps.OutputLength, caps.FeatureLength, model)));
         }
 

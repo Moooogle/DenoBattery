@@ -43,10 +43,9 @@ readonly record struct UiText(bool English)
     public string Last => English ? "Last" : "上次";
     public string? ConnectionLabel(BatteryDevice d) => d.Connection switch
     {
-        Connection.Dongle => English ? "USB receiver" : "接收器已连接",
+        Connection.Dongle or Connection.Usb => English ? "Battery unsupported" : "暂不支持读取电量",
         Connection.BuiltIn => English ? "Built-in" : "内置",
         Connection.Wired => English ? "Wired" : "有线",
-        Connection.Usb => English ? "USB connected" : "USB 已连接",
         Connection.Receiver when d.Kind == DeviceKind.Mouse => English ? "Waiting for mouse" : "等待鼠标响应",
         Connection.Receiver => English ? "Waiting for device" : "等待设备响应",
         _ => null
@@ -59,6 +58,13 @@ readonly record struct UiText(bool English)
             : ConnectionLabel(device) is string connection && last is null ? connection
             : last is int previous ? (English ? $"Last reading: {previous}%" : $"上次电量 {previous}%")
             : English ? "Battery unknown" : "暂无电量";
+        if (device.Percent == null && last == null)
+        {
+            if (device.Connection == Connection.Dongle)
+                value = (English ? "USB receiver · " : "接收器已连接 · ") + value;
+            if (device.Connection == Connection.Usb)
+                value = (English ? "USB connected · " : "USB 已连接 · ") + value;
+        }
         return $"{DeviceName(device)} · {value}";
     }
 

@@ -4,7 +4,7 @@
 
 ## 如何理解测试结果
 
-- 电乃的设备表包含 138 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的设备表包含 146 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。旧版有 0 个进入接口检查，本版有 23 个。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 仍未开启查询。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
@@ -14,6 +14,7 @@
 | 设备 | 查询方式 | 公开资料 |
 | --- | --- | --- |
 | ATK Zero L0、L1 和部分 VXE | BITMOUSE 08 查询，校验命令、长度和电量范围 | [设备及接口清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices) |
+| 雷蛇 8 款专用接收器 | 只在 MI_00 的鼠标集合上查询电量，核对事务号、命令、成功状态与异或校验 | [Windows 92% 实机报文](https://github.com/hex-dump/perihub/issues/327)、[OpenRazer 设备与事务号](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c#L1621-L1725) |
 | 部分罗技 Unifying、Bolt、Lightspeed | 按槽位查询 HID++ 2.0 设备类型和功能，通过 1004 或 1000 读取百分比。只提供电压或档位的设备暂不折算 | [罗技协议](https://github.com/Logitech/cpg-docs/tree/master/hidpp20)、[USB 报告与接口](https://github.com/hex-dump/perihub/blob/main/docs/protocols/logitech-usb-hidpp.md)、[接收器编号](https://openlogi.org/docs/supported-devices) |
 | 部分 VXE、红龙、达尔优、海咔特、钛度、Zaopin、Pulsar 等鼠标 | Compx 同接口或分离接口。校验 17 字节帧，按型号区分十档和直接百分比 | [Zaopin](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/zaopin_8k_receiver.md)、[Areson](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/areson.md) |
 | 雷柏 VT3 Max、VT9 部分第二代型号和 Solakaka SM809 Pro | 只监听状态报告。设备未在监听窗口内上报时可能需要再次刷新 | [雷柏](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/rapoo.md) |
@@ -23,10 +24,25 @@
 
 接收器与插线通常有不同设备路径。电乃按路径保存读数，暂时不会跨两条路径合并电量。相同接收器重新配对另一台设备后，接收器本身返回的历史数据可能无法区分。型号重名、不同固件及厂商软件占用均可能影响结果。
 
+## 雷蛇专用接收器
+
+下表链接为公开 Windows 设备诊断。电乃只在同一物理设备有唯一匹配接口时发送一次电量查询。接口需为 MI_00、用途 0001:0002、输入/输出/Feature 长度 9/0/91。查询命令为 07:80，事务号 1F。有效值按 0–255 换算，零值按无读数处理，避免休眠误报。已回放 DeathAdder V3 Pro 的公开报文，其余型号复用该测试帧，尚未用电乃逐台实测。
+
+| 鼠标 | 专用接收器 |
+| --- | --- |
+| DeathAdder V3 Pro | [1532:00B7](https://github.com/wushuai0802/myfinder-device-battery/issues/2845) |
+| DeathAdder V4 Pro | [1532:00BF](https://github.com/wushuai0802/myfinder-device-battery/issues/3099) |
+| Viper V2 Pro | [1532:00A6](https://github.com/wushuai0802/myfinder-device-battery/issues/2005) |
+| Viper V3 Pro | [1532:00C1](https://github.com/wushuai0802/myfinder-device-battery/issues/2233) |
+| Viper V3 Pro SE | [1532:00DF](https://github.com/wushuai0802/myfinder-device-battery/issues/2761) |
+| Viper V3 HyperSpeed | [1532:00B8](https://github.com/wushuai0802/myfinder-device-battery/issues/3333) |
+| Basilisk V3 Pro | [1532:00AB](https://github.com/wushuai0802/myfinder-device-battery/issues/1898) |
+| Basilisk V3 X HyperSpeed | [1532:00B9](https://github.com/wushuai0802/myfinder-device-battery/issues/3229) |
+
 ## 输入设备分类
 
 - 先合并同一物理 USB 节点的接口，保留不同实例。G502 HERO 和 SE HERO 使用的 `046D:C08B` 只用于分类，不新增写入或电量查询。优先使用设备报告的具体型号。参考 [G502 HERO 设备记录](https://hex-dump.github.io/perihub/devices/logitech-g502-hero.html) 和 [SE HERO 设备记录](https://rxtx.org/device/046d-c08b-g502-se-hero-gaming-mouse)。
-- 雷蛇 DeathAdder V3 Pro 的 `1532:00B6` 和 `1532:00B7` 分别用于判断插线和专用接收器。共用的 HyperPolling 接收器 `1532:00B3` 不推断具体型号。编号参考 [OpenRazer 设备清单](https://github.com/openrazer/openrazer#device-support)。PRO X RAPID 使用 `046D:C35B`，参见[罗技硬件规格](https://support.logi.com/hc/en-us/articles/23628794895383-Specification-PRO-X-TKL-RAPID)。这些适配仅用于分类，不开启厂商报文写入，使用模拟数据验证。
+- DeathAdder V3 Pro 插线编号 `1532:00B6`、`1532:00C2` 和另一版接收器 `1532:00C3` 只识别连接。共用 HyperPolling 接收器 `1532:00B3` 不推断型号。编号参考 [OpenRazer 设备清单](https://github.com/openrazer/openrazer#device-support)。PRO X RAPID 使用 `046D:C35B`，参见[罗技硬件规格](https://support.logi.com/hc/en-us/articles/23628794895383-Specification-PRO-X-TKL-RAPID)。
 - 使用 [Windows 平台角色](https://learn.microsoft.com/windows/win32/api/powrprof/nf-powrprof-powerdetermineplatformrole) 配合实际键盘节点判断内置键盘。USB 键盘还要符合[系统容器归属](https://learn.microsoft.com/windows-hardware/drivers/install/how-usb-devices-are-assigned-container-ids)。接收器、触摸板和不明确的键鼠复合设备不凭辅助接口推断身份。
 - 本次在开发机用模拟接口和读数做回归检查。G502 HERO、笔记本键盘和拔插行为尚未在 Windows 实机验证。
 
@@ -41,6 +57,6 @@
 
 ```sh
 python3 tools/package-win.py
-dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.0
+dotnet run --project tools/WidgetChecks -c Release -- --package release/1.1.1
 python3 tools/compare-usb.py
 ```

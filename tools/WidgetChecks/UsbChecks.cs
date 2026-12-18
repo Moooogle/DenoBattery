@@ -160,7 +160,66 @@ static class UsbChecks
         cache.Restore(sonix.Reading(null), 74, 100);
         check(cache.Merge([sonix.Reading(null)],100).Single() is {Name:"",Percent:74,Online:false},
             "历史键盘电量不会显示成 ATK Zero 或在线");
+        Razer(check);
         Logitech(check);
+    }
+
+    static void Razer(Action<bool,string> check)
+    {
+        // PeriHub Windows transcript #327, 1532:00B7. Both packets include report ID 0.
+        var query = Packet(91, 0, 0, 0x1f, 0, 0, 0, 2, 7, 0x80);
+        query[89] = 0x85;
+        var reply = Packet(91, 0, 2, 0x1f, 0, 0, 0, 2, 7, 0x80, 0, 0xea);
+        reply[89] = 0x6f;
+        var primary = new HidPort(@"\\?\hid#vid_1532&pid_00b7&mi_00#unit", 1, 2, 9, 0, 91);
+        var secondary = primary with { Path = "hid&mi_01&col02", Feature = 0 };
+        foreach (var pid in new[] { "00B7", "00BF", "00A6", "00B8", "00C1", "00DF", "00AB", "00B9" })
+        {
+            string code = "1532:" + pid;
+            var port = primary with { Path = primary.Path.Replace("00b7", pid) };
+            var target = Target(code, secondary, port);
+            var fallback = InputChecks.Usb("", InputFunctions.Mouse | InputFunctions.Keyboard,
+                @"USB\VID_1532&PID_" + pid + @"\unit");
+            check(target.Feature && target.Port == port && target.Listener == null &&
+                target.Profile.Protocol == BatteryProtocol.Razer && UsbProfiles.Identify(port.Path) == code &&
+                fallback is { Connection:Connection.Dongle, Online:false } &&
+                fallback.Name == target.Reading(null).Name && Replay(target, (query,reply)) == 92,
+                code + " 专用接收器仅走 MI_00 Feature，回放 DeathAdder V3 Pro 92% 报文");
+        }
+        const string id = "1532:00B7";
+        check(new[] { primary with { Feature = 90 }, primary with { Input = 8 }, primary with { Output = 1 },
+                primary with { Usage = 6 }, primary with { Page = 0xff00 }, secondary with { Feature = 91 } }
+                .All(p => UsbProfiles.Match(id,[p]) == null) &&
+              UsbProfiles.Match(id,[primary,primary]) == null &&
+              new[] { "1532:00B3","1532:00B6","1532:00C2","1532:00C3","1532:00C0","0000:00B7" }
+                .All(code => UsbProfiles.Match(code,[primary]) == null),
+            "雷蛇拒绝共用接收器、插线、未确认编号、错误接口、错误长度和重复集合");
+        var receiver = Target(id, primary);
+        byte[] Change(int index, byte value)
+        {
+            var copy = reply.ToArray();
+            if (index is >= 3 and < 89) copy[89] ^= (byte)(copy[index] ^ value);
+            copy[index] = value;
+            return copy;
+        }
+        check(Replay(receiver,(query,Change(10,255))) == 100 &&
+            Replay(receiver,(query,Change(10,51))) == 20 && Replay(receiver,(query,Change(10,1))) == 1 &&
+            Replay(receiver,(query,Change(10,0))) == null && Replay(receiver,(query,null)) == null,
+            "雷蛇原始电量按 255 换算，休眠零值和超时不覆盖电量");
+        check(new[] { query, reply[..90], Change(0,1), Change(1,1), Change(1,3), Change(2,0x3f),
+            Change(3,1), Change(5,1), Change(6,1), Change(7,0), Change(8,0x84), Change(9,1),
+            Change(89,0), Change(90,1) }.All(b => Replay(receiver,(query,b)) == null),
+            "雷蛇拒绝回显、短帧、忙碌、其他事务和命令、校验错误");
+        var awake = receiver.Reading(92);
+        var asleep = receiver.Reading(null);
+        var history = new ReadingHistory();
+        history.Merge([awake], 0);
+        check(awake is { Online:true, Name:"Razer DeathAdder V3 Pro", Connection:Connection.Receiver } &&
+              !asleep.Online && UiText.For(Language.Chinese).Description(asleep).EndsWith("等待鼠标响应") &&
+              history.Merge([asleep],90000).Single() is { Percent:92, Online:false, Age:ReadingAge.Historical } &&
+              WidgetState.From([awake, InputChecks.Usb("PRO X RAPID", InputFunctions.Keyboard)!], [])
+                .Rows is [{ Percent:92 }, { Connection:Connection.Wired }],
+            "雷蛇有效电量与有线键盘共存，休眠时保留型号和历史，不误报未适配");
     }
 
     static void Logitech(Action<bool,string> check)

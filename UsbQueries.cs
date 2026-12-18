@@ -16,6 +16,13 @@ static class UsbQueries
     static int Sum(byte[] frame, int count) => frame.Take(count).Sum(b => (int)b) & 255;
     static bool Sum55(byte[] b) => b.Length == 17 && Sum(b, 17) == 0x55;
     static bool Starts(byte[] b, params byte[] prefix) => b.AsSpan().StartsWith(prefix);
+    // Windows prepends report ID 0. The checksum excludes status and transaction ID.
+    static byte RazerChecksum(byte[] frame)
+    {
+        byte value = 0;
+        for (int i = 3; i < 89; i++) value ^= frame[i];
+        return value;
+    }
     static bool Eweadn(byte[] b, int sequence) => b.Length == 64 && Starts(b, 3, 0x50, 0) &&
         b[3] is > 0 and <= 58 && b[4] == sequence;
     static bool Inverted(byte[] b) => b.Length >= 13 && Starts(b, 0x11, 0xf9) &&
@@ -57,6 +64,15 @@ static class UsbQueries
         byte[]? r;
         switch (p)
         {
+            case BatteryProtocol.Razer:
+                var battery = Frame(91, 0, 0, 0x1f, 0, 0, 0, 2, 7, 0x80);
+                battery[89] = RazerChecksum(battery);
+                r = await Ask(battery, b => b.Length == 91 &&
+                    Starts(b, 0, 2, 0x1f, 0, 0, 0, 2, 7, 0x80, 0) && b[10] != 0 &&
+                    b[89] == RazerChecksum(b) && b[90] == 0);
+                // A sleeping receiver can return zero. Never refresh history with it.
+                return r == null ? null : Math.Max(1, (r[10] * 100 + 127) / 255);
+
             case BatteryProtocol.BitMouse:
                 r = await Ask(Frame(64, 8, 0x7d, 0x72, 2, 0, 1, 7, 1),
                     b => InputIdentity.AtkPercent(b).HasValue, 1200);

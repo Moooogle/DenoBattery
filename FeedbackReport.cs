@@ -73,7 +73,7 @@ sealed class FeedbackReport
             var selected = rows.FirstOrDefault(row => row.Kind == d.Kind);
             string status = selected?.Id == d.Id ? "panel" : selected == null ? "hidden" : "lower-priority";
             string code = UsbProfiles.HardwareId(d.Id) ?? "-";
-            string model = InputIdentity.KnownModel(d.Name) ?? "-";
+            string model = UsbProfiles.RazerModel(code) ?? InputIdentity.KnownModel(d.Name) ?? "-";
             lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {d.Percent?.ToString() ?? "-"} model={model}");
         }
         foreach (var row in rows.Where(d => d.Id.Length == 0)) lines.Add($"empty {row.Kind}");

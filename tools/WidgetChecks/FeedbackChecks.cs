@@ -25,6 +25,13 @@ static class FeedbackChecks
             report.Contains("lower-priority Keyboard"), "诊断包含面板选择、复合接口、错误码及电量查询结果");
         check(!new[] {"secret","Alice","FFEEDD001122","1234-abcd","someone@"}.Any(report.Contains),
             "不发送自定义设备名、设备实例、蓝牙地址、文件路径及非白名单日志");
+        var receiver = FeedbackReport.Build([
+            new(@"HID\VID_1532&PID_00C1&MI_00\secret", "Alice", DeviceKind.Mouse, 90, Connection.Receiver)
+        ], ["1532:00C1  0001:0002  9/0/91", "1532:00C1  Razer  Mouse 90%"]);
+        check(receiver.Contains("panel Mouse 1532:00C1 Receiver Current 90 model=Razer Viper V3 Pro") &&
+            receiver.Contains("9/0/91") && receiver.Contains("Razer  Mouse 90%") &&
+            !receiver.Contains("Alice") && !receiver.Contains("secret"),
+            "雷蛇反馈仅包含已知型号、接口摘要和查询结果");
         var payload = FeedbackReport.Create(1,"读数缺失",false,report);
         using var json = JsonDocument.Parse(payload.Serialize());
         check(json.RootElement.GetProperty("diagnostics").GetString() == "" &&

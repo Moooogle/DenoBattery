@@ -155,15 +155,19 @@ static class WidgetArtwork
             string name = ui.DeviceName(device);
             string? connection = ui.ConnectionLabel(device);
             // Without a bar, allow a complete model name to use the gap before the status.
-            bool fits = device.Percent == null && connection != null &&
-                names.MeasureText(name) + note.MeasureText(connection) + 12 <= ValueX - NameX;
-            string shown = fits ? name : Fit(names, name, NameWidth);
+            float nameSize = names.TextSize;
+            float room = device.Percent == null && connection != null
+                ? ValueX - NameX - note.MeasureText(connection) - 12 : NameWidth;
+            if (room > NameWidth && names.MeasureText(name) <= room * nameSize / 12.5f)
+                LimitWidth(names, name, room);
+            string shown = names.MeasureText(name) <= room + 0.5f ? name : Fit(names, name, NameWidth);
             Label(c, names, shown, NameX, y, Text);
             if (shown != name && tips != null)
             {
                 bool inline = device.Percent.HasValue ? device.Live : note.MeasureText(connection ?? unavailable) <= 38;
                 tips.Add(new NameTip(SKRect.Create(NameX, y - 12, names.MeasureText(shown), 24), name, inline));
             }
+            names.TextSize = nameSize;
             if (device.Percent == null && connection != null)
             {
                 Label(c, note, connection, ValueX, y, Muted, true);

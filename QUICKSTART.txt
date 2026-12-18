@@ -26,9 +26,12 @@ Live mode refreshes every 30 seconds and enables Start at sign-in on first use.
 Turn that option off before removing the app. Demo mode leaves it unchanged.
 The headset row appears for connected classic Bluetooth audio or supported USB headset readings. Mouse and Keyboard are placeholders until a model is known.
 Hover over a shortened device name for a moment to see the full name.
-USB mice and keyboards show Wired or USB connected. Detected laptop keyboards
-show Built-in. These labels have no battery bar. A live battery reading takes
+Wired mice, wired keyboards and built-in keyboards show their connection type. For USB devices without
+a matching battery interface, the panel shows Battery unsupported. The menu
+still shows the connection type. A live battery reading takes
 priority over a connection label. An external keyboard takes priority over Built-in.
+Eight Razer mice, including DeathAdder V3 Pro, can report battery levels through
+matching dedicated receivers. If Deno says Waiting for mouse, move it and refresh.
 Deno retries missed samples. A reading at least 90 seconds old is marked Last on refresh.
 On restart, a recognized receiver can show its saved reading as Last.
 
@@ -67,7 +70,9 @@ It does not upload anything or use cached battery levels.
 默认显示「鼠标」「键盘」，识别型号后再更新。纯有线键鼠显示「有线」，识别到笔记本内置键盘后显示「内置」。
 这些连接状态不显示电量条。能读到电量的设备优先，其次是外接键鼠，再是内置键盘。
 名称过长时会显示省略号，将鼠标指针停在名称上即可查看全名。
-连接方式难以确定时显示「USB 已连接」。连接经典蓝牙耳机后会展开耳机行，系统提供可匹配的电量时显示百分比。
+只识别到 USB 连接、未匹配电量接口时显示「暂不支持读取电量」，菜单保留连接方式。
+雷蛇 DeathAdder V3 Pro 等 8 款鼠标需使用匹配的专用无线接收器。看到「等待鼠标响应」时可移动鼠标后刷新。
+连接经典蓝牙耳机后会展开耳机行，系统提供可匹配的电量时显示百分比。
 鼠标短时无响应会自动重试并保留电量。满 90 秒仍未更新时，下次刷新标注「上次」。
 重启后发现同一接收器时，可以显示本机保存的上次电量。
 

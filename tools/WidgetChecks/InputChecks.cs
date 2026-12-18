@@ -69,7 +69,7 @@ static class InputChecks
         check(Usb("USB Optical Mouse", Mouse) is { Connection: Connection.Wired, Name: "", Online: true } &&
               Usb("有线鼠标", Mouse)?.Kind == DeviceKind.Mouse &&
               Usb("Model 7", Mouse)?.Connection == Connection.Usb,
-            "中英文有线鼠标，只有型号时保守显示 USB 已连接");
+            "中英文有线鼠标，只有型号时不假定为有线");
         var conflict = new PhysicalInput(Generic);
         conflict.Observe(Mouse, "", "Unrelated Mouse", false);
         conflict.Observe(Keyboard, "", "Unrelated Keyboard", false);
@@ -82,7 +82,7 @@ static class InputChecks
         check(Usb("USB Receiver", Both) == null && Usb("Logi Bolt", Mouse) == null &&
               Usb("无线接收器", Keyboard) == null && Usb("KVM", Both) == null &&
               Usb("Dongle", Mouse) == null &&
-              UsbProfiles.Codes.All(code => Usb("Keyboard", Both,
+              UsbProfiles.Codes.Where(code => UsbProfiles.RazerModel(code) == null).All(code => Usb("Keyboard", Both,
                 @"USB\VID_" + code.Replace(":", "&PID_") + @"\device") == null),
             "已适配的设备走原协议，接收器和切换器不会额外显示成键鼠");
         check(Usb("Touchpad", Mouse) == null && Usb("Precision Trackpad", Mouse) == null &&
@@ -105,6 +105,12 @@ static class InputChecks
             "按系统容器区分内置 USB 键盘和外接键盘，内置指针不占鼠标行");
         var zh = UiText.For(Language.Chinese);
         var en = UiText.For(Language.English);
+        check(zh.ConnectionLabel(dongle) == "暂不支持读取电量" &&
+              zh.Description(dongle).Contains("接收器已连接 · 暂不支持读取电量") &&
+              en.Description(razer).Contains("USB connected · Battery unsupported") &&
+              zh.Description(razer).Contains("USB 已连接 · 暂不支持读取电量") &&
+              en.ConnectionLabel(dongle) == "Battery unsupported",
+            "未匹配电量接口时提示不支持，菜单保留连接方式");
         var headset = new BatteryDevice("headset", "MOMENTUM 4", DeviceKind.Earbuds, 70);
         var laptop = WidgetState.From([builtin, headset, hero], []);
         check(laptop.Rows.SequenceEqual(new[] { hero, builtin, headset }) && laptop.OnlineCount == 3 &&

@@ -51,7 +51,10 @@ static partial class DeviceReader
             {
                 if (device.Feature)
                 {
-                    feature = CreateFileW(device.Port.Path, 0xc0000000, 3, 0, 3, 0, 0);
+                    // Windows owns the Razer mouse input stream. Request no stream
+                    // access and exchange only HID feature reports on this handle.
+                    uint access = device.Profile.Protocol == BatteryProtocol.Razer ? 0u : 0xc0000000u;
+                    feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) throw new IOException();
                     if (device.Listener == null) return;
                 }
@@ -77,7 +80,8 @@ static partial class DeviceReader
                     var timer = Stopwatch.StartNew();
                     for (int attempt = 0; attempt < 12 && timer.ElapsedMilliseconds < milliseconds; attempt++)
                     {
-                        await Task.Delay(12);
+                        // Allow the wireless round trip before the first GET (up to 60 ms).
+                        await Task.Delay(attempt == 0 && target.Profile.Protocol == BatteryProtocol.Razer ? 65 : 12);
                         byte[] response = new byte[request.Length];
                         response[0] = request[0];
                         if (HidD_GetFeature(feature, response, response.Length) && accept(response)) return response;
