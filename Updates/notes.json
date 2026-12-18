@@ -1,5 +1,5 @@
 {
   "version": "1.1.1",
-  "zh": "• 新增雷蛇 DeathAdder V3 Pro 等 8 款鼠标的专用无线接收器电量读取。\n• 对暂未适配的 USB 键鼠显示「暂不支持读取电量」，与等待设备响应区分开。",
-  "en": "• Read battery levels through dedicated receivers for eight Razer mice, including DeathAdder V3 Pro.\n• Separate unsupported USB battery readings from devices waiting to respond."
+  "zh": "• 新增雷蛇 DeathAdder V3 Pro 等 8 款鼠标的专用无线接收器电量读取。\n• 区分「暂不支持读取电量」和「等待鼠标响应」。\n• 修复部分 Windows 系统下从中文目录启动失败的问题。",
+  "en": "• Read battery levels through dedicated receivers for eight Razer mice, including DeathAdder V3 Pro.\n• Distinguish unsupported USB devices from sleeping mice.\n• Fix startup in folders with non-ASCII names on modern Windows."
 }

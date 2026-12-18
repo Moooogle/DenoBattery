@@ -30,6 +30,10 @@ static class PackageChecks
             if (name != "DenoBattery") continue;
             if (pe.PEHeaders.CoffHeader.Machine != Machine.Amd64)
                 throw new InvalidDataException("Expected AMD64");
+            var resources = pe.PEHeaders.PEHeader!.ResourceTableDirectory;
+            var native = pe.GetSectionData(resources.RelativeVirtualAddress).GetContent(0, resources.Size);
+            if (native.AsSpan().IndexOf("UTF-8</activeCodePage>"u8) < 0)
+                throw new InvalidDataException("Missing Windows UTF-8 manifest for Unicode install paths");
             var expected = tested.GetManifestResourceNames().Where(n => n == "Companion.bin" ||
                 n.StartsWith("Idle.") || n.StartsWith("Left_") || n.StartsWith("Right_")).ToHashSet();
             var data = pe.GetSectionData(pe.PEHeaders.CorHeader!.ResourcesDirectory.RelativeVirtualAddress);
