@@ -69,7 +69,7 @@ readonly record struct UiText(bool English)
     public string Empty => English ? "No devices found" : "未找到设备";
     public string Visibility(bool visible) => English ? (visible ? "Hide panel" : "Show panel")
         : visible ? "隐藏面板" : "显示面板";
-    public string Reset => English ? "Move to top right" : "移回右上角";
+    public string Reset => English ? "Reset position" : "重置位置";
     public string Startup => English ? "Start at sign-in" : "登录时自动启动";
     public string Automatic => English ? "Use Windows language" : "跟随 Windows";
     public string Refresh(bool demo) => English ? (demo ? "Next expression (demo)" : "Refresh batteries")

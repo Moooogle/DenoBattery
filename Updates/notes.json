@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
-  "zh": "• 新增 GitHub 加速线路，检查更新和下载都可自动切换。\n• 从 1.1.x 升级需要下载一次完整包。装好后，后续更新优先下载匹配的增量补丁，无法使用时自动改用完整包。",
-  "en": "• Check for updates and download files via multiple routes, including GH-Proxy.\n• Updating from 1.1.x requires one full download. Future updates prefer a matching patch and use the full package if needed."
+  "version": "1.2.1",
+  "zh": "• 右键菜单中的「移回右上角」更名为「重置位置」。点击后，面板仍会回到主屏右上角。",
+  "en": "• Renamed “Move to top right” to “Reset position” in the context menu. It still moves the panel to the top right of the primary display."
 }

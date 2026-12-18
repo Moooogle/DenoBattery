@@ -68,7 +68,7 @@ Windows 桌面常驻电量面板。电乃趴在设备列表上方，随电量变
 ```sh
 dotnet run --project tools/WidgetChecks -c Release
 python3 tools/package-win.py
-dotnet run --project tools/WidgetChecks -c Release -- --package release/1.2.0
+dotnet run --project tools/WidgetChecks -c Release -- --package release/1.2.1
 ```
 
 更新正常表情原画后，先运行 `dotnet run --project tools/WidgetChecks -c Release -- --cache-idle` 重新生成待机纹理，再运行检查。发布版加载绘制时实际使用的 418 × 418 预乘 BGRA 纹理，省去启动时解码整张原图的步骤。
