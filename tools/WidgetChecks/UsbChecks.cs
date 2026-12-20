@@ -161,8 +161,97 @@ static partial class UsbChecks
         check(cache.Merge([sonix.Reading(null)],100).Single() is {Name:"",Percent:74,Online:false},
             "历史键盘电量不会显示成 ATK Zero 或在线");
         Razer(check);
+        CompositeInputs(check);
+        Omni(check);
         Wireless(check);
         Logitech(check);
+    }
+
+    static void CompositeInputs(Action<bool,string> check)
+    {
+        var wired = new HidPort("hid&mi_01&col06#unit", 0xff00, 1, 8, 0, 520, "MCHOSE G87");
+        var g87 = Target("41E4:2201", wired, wired with { Input = 0, Feature = 6 });
+        var identify = Packet(520,6,0x82,1,0,1,0,6,0);
+        var model = Packet(520,6,0x82,1,0,1,0,6,0,3,0,0,0,2,0x1c);
+        var battery = Packet(520,6,0x87,0,0,1,0,2,0);
+        var answer = Packet(520,6,0x87,0,0,1,0,2,0,85,0x10);
+        check(g87.Feature && g87.Profile.Cable && Replay(g87,(identify,model),(battery,answer)) == 85 &&
+            Replay(g87,(identify,identify)) == null && Replay(g87,(identify,model),(battery,battery)) == null &&
+            g87.Reading(null) is { Name: "MCHOSE G87", Connection: Connection.Usb, Percent: null } &&
+            UsbProfiles.Match(g87.Code,[wired,wired]) == null &&
+            UsbProfiles.Match(g87.Code,[wired with { Feature = 519 }]) == null,
+            "G87 有线协议模拟 85%，拒绝错型号、回显、重复集合或错误长度");
+
+        var port = new HidPort("hid&mi_01&col07#unit", 0xff02, 2, 8, 0, 520, "Gaming MS ");
+        var gm3 = Target("258A:0138", port);
+        var requests = new List<byte[]>();
+        BatteryDevice[] Read(byte signature, byte online, byte level)
+        {
+            requests.Clear();
+            return Session(gm3, q => {
+                requests.Add(q!);
+                return q![2] switch
+                {
+                    5 => [Packet(520,9,13,5,1,1,0,6,0,4,0,0,0,0,signature)],
+                    7 => [Packet(520,9,9,7,1,1,0,1,0,online)],
+                    9 => [Packet(520,9,12,9,1,1,0,1,0,level)],
+                    _ => throw new InvalidOperationException()
+                };
+            });
+        }
+        check(gm3.Feature && Read(0x22,1,0x41) is [{ Name: "LEOBOG GM3", Kind: DeviceKind.Mouse, Percent: 65 }] &&
+            requests.Count == 3 && requests[0].SequenceEqual(Packet(520,9,13,5,1,1,0,6,0)) &&
+            requests[1].SequenceEqual(Packet(520,9,9,7,0,1,0,1,0)) &&
+            requests[2].SequenceEqual(Packet(520,9,12,9,1,1,0,1,0)),
+            "GM3 回放型号、连接与 65% 实机报文，按顺序发送三条查询");
+        check(Read(0x2e,1,65).Length == 0 && requests.Count == 1 &&
+            Read(0x22,0,65) is [{ Online:false, Percent:null }] && requests.Count == 2 &&
+            Read(0x22,1,101).Single().Percent == null && Read(0x22,1,0).Single().Percent == null &&
+            UsbProfiles.Match(gm3.Code,[port with {Product="Other"}]) == null &&
+            UsbProfiles.Match(gm3.Code,[port with {Feature=519}]) == null &&
+            UsbProfiles.Match(gm3.Code,[port,port]) == null,
+            "共享接收器拒绝其他型号和错误接口，离线停止查询，越界无读数");
+    }
+
+    static void Omni(Action<bool,string> check)
+    {
+        var pairs = new HidPort("hid&mi_02&col01#unit",0xff02,1,64,64,0);
+        var mouse = pairs with { Path="hid&mi_02&col03#unit", Page=0xff01 };
+        var keyboard = pairs with { Path="hid&mi_02&col02#unit", Page=0xff00 };
+        const string code = "0B05:1ACE";
+        var target = (OmniTarget)Target(code,keyboard,pairs,mouse);
+        BatteryDevice[] Read(byte[] list, byte[]? mouseReply, byte[]? keyboardReply)
+        {
+            return UsbQueries.ReadOmni(target, (channel,request,accept) => {
+                var (port,expected,reply) = request[0] switch
+                {
+                    1 => (pairs, Packet(64,1,0xa0), list),
+                    2 => (keyboard, Packet(64,2,0x12,1), keyboardReply),
+                    3 => (mouse, Packet(64,3,0x12,7), mouseReply),
+                    _ => throw new InvalidOperationException()
+                };
+                if (channel.Port != port || !request.SequenceEqual(expected) || accept([]) || accept([request[0]]))
+                    throw new InvalidOperationException("OMNI channel or request");
+                return Task.FromResult(reply != null && accept(reply) ? reply : null);
+            }).GetAwaiter().GetResult();
+        }
+        var paired = Packet(64,1,0xa0,0,0,0,0x25,0x1c,0,0,0x94,0x1a);
+        var activeMouse = Packet(64,3,0x12,7,0,0,64);
+        var activeKeyboard = Packet(64,2,0x12,1,0,0,0,77);
+        var devices = Read(paired,activeMouse,activeKeyboard);
+        check(devices is [{Name:"ROG Harpe Ace Aim Lab Edition",Percent:64}, {Name:"ROG Azoth X",Percent:77}] &&
+            devices[0].Id != devices[1].Id && WidgetState.From([InputIdentity.BuiltIn,..devices],[]).OnlineCount == 3,
+            "ROG OMNI 同一接收器分别读取鼠标和键盘，公开配对表与模拟电量");
+        check(Read(paired,Packet(64,3,0xff,0xaa),activeKeyboard) is [{Percent:null},{Percent:77}] &&
+            Read(paired,Packet(64,3,0x12,7),null).All(d => !d.Online) &&
+            Read(paired,activeKeyboard,activeMouse).All(d => !d.Online) &&
+            Read(Packet(64,1,0xa0,0,0,0,6,0x1b),null,Packet(64,2,0x12,1,0,0,0,8,0,0,0,0,81))
+                is [{Kind:DeviceKind.Keyboard, Percent:81}] &&
+            Read(Packet(64,1,0xa0),activeMouse,null) is [{Name:"ROG OMNI", Percent:64}] &&
+            Read(Packet(64,1,0xa0),null,null).Length == 0 &&
+            UsbProfiles.Match(code,[pairs,mouse,mouse]) == null &&
+            UsbProfiles.Match(code,[pairs,mouse with {Output=65}]) == null,
+            "OMNI 休眠和错误通道独立处理，Falchion 使用百分比字段，禁止从空接收器推断在线");
     }
 
     static void Razer(Action<bool,string> check)

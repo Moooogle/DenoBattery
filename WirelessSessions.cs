@@ -13,6 +13,7 @@ static partial class UsbQueries
     {
         switch (d.Profile.Protocol)
         {
+            case BatteryProtocol.LeobogGm3: return await LeobogGm3(d, send);
             case BatteryProtocol.Finalmouse: return [await Finalmouse(d, send, write)];
             case BatteryProtocol.Bragi: return await Slipstream(d, send);
             case BatteryProtocol.BlackShark: return [d.Reading(await Shark(d, send, write))];
@@ -21,6 +22,25 @@ static partial class UsbQueries
             case BatteryProtocol.Rawm: return [d.Reading(await Rawm(d, send, write))];
             default: return [d.Reading(await Poll(d,send)) with { Estimated = Approximate(d) }];
         }
+    }
+
+    static async Task<BatteryDevice[]> LeobogGm3(UsbTarget target, Exchange send)
+    {
+        // Report 09 is shared by several brands. Check the six-byte model signature first.
+        Task<byte[]?> Read(byte command, byte argument, byte length)
+        {
+            var request = Frame(520, 9, 0, command, argument, 1, 0, length, 0);
+            request[1] = (byte)(command + argument + 1 + length);
+            return send(request, b => b.Length == 520 && b[0] == 9 && b[2] == command &&
+                (b[3] == argument || command == 7 && b[3] == 1) &&
+                b[4] == 1 && b[5] == 0 && b[6] == length && b[7] == 0, 350);
+        }
+        var identity = await Read(5, 1, 6);
+        if (identity == null || !identity.AsSpan(8,6).SequenceEqual(new byte[] { 4,0,0,0,0,0x22 })) return [];
+        var link = await Read(7, 0, 1);
+        if (link?[8] != 1) return [target.Reading(null)];
+        var battery = await Read(9, 1, 1);
+        return [target.Reading(battery?[8] is > 0 and <= 100 ? battery[8] : null)];
     }
 
     static async Task<int?> Shark(UsbTarget d, Exchange send, Func<byte[],Task<bool>> write)

@@ -64,6 +64,16 @@ static partial class UsbQueries
         byte[]? r;
         switch (p)
         {
+            case BatteryProtocol.MchoseG87:
+                // Wired report 06. Firmware may change the header flags and length on reply.
+                r = await Ask(Frame(520, 6, 0x82, 1, 0, 1, 0, 6, 0), b =>
+                    b.Length == 520 && Starts(b, 6, 0x82) && b[5] == 0 &&
+                    b.AsSpan(8,6).SequenceEqual(new byte[] { 3,0,0,0,2,0x1c }));
+                if (r == null) return null;
+                r = await Ask(Frame(520, 6, 0x87, 0, 0, 1, 0, 2, 0), b =>
+                    b.Length == 520 && Starts(b, 6, 0x87) && b[5] == 0 && b[8] is > 0 and <= 100);
+                return r?[8];
+
             case BatteryProtocol.Razer:
                 var battery = Frame(91, 0, 0, 0x1f, 0, 0, 0, 2, 7, 0x80);
                 battery[89] = RazerChecksum(battery);

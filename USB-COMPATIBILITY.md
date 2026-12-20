@@ -4,10 +4,16 @@
 
 ## 如何理解测试结果
 
-- 电乃的设备表包含 334 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的设备表包含 337 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 1.2.2 新增范围与限制
+
+- 迈从 G87 插线（`41E4:2201`）按外接键盘显示。通过 MI_01 的 FF00:0001、520 字节 Feature 06 核对型号并读取电量，查询失败时仍显示 USB 连接。回放使用公开接口和按协议构造的数据。[Windows 接口](https://github.com/wushuai0802/myfinder-device-battery/issues/3088) · [型号签名](https://github.com/Dino-VN/GearApp/blob/77aeb9e1bfbc8eb7c3cb687bca35103f72b9c2ee/src/providers/mchose/catalog.rs#L407-L413) · [读取协议](https://github.com/Dino-VN/GearApp/blob/77aeb9e1bfbc8eb7c3cb687bca35103f72b9c2ee/src/providers/mchose/transport.rs#L604-L638)
+- LEOBOG GM3 的 2.4 GHz 接收器（`258A:0138`）与其他鼠标共用编号。匹配 Gaming MS 和 MI_01 的 FF02:0002 后，先核对型号签名和在线状态，再读取百分比。已回放公开的 65% 读数。[接口描述](https://github.com/wushuai0802/myfinder-device-battery/issues/1476) · [实机报文](https://github.com/wushuai0802/myfinder-device-battery/issues/1477)
+- 华硕 ROG OMNI（`0B05:1ACE`）在同一个接收器上分别读取键鼠电量。键盘按配对型号决定电量位置，鼠标型号未知时以有效鼠标回复显示通用名称。回放使用公开配对表和模拟电量。[双设备记录](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/428) · [接收器协议](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/main/src/drivers/rog_omni.rs)
 
 ## 1.1.3 新增范围与限制
 

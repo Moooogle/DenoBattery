@@ -1,5 +1,5 @@
 {
-  "version": "1.2.1",
-  "zh": "• 右键菜单中的「移回右上角」更名为「重置位置」。点击后，面板仍会回到主屏右上角。",
-  "en": "• Renamed “Move to top right” to “Reset position” in the context menu. It still moves the panel to the top right of the primary display."
+  "version": "1.2.2",
+  "zh": "• 修复迈从 G87 插线时被漏掉的问题，支持读取键盘电量。\n• 新增 LEOBOG GM3 无线鼠标的 2.4 GHz 电量读取。\n• 支持通过华硕 ROG OMNI 接收器分别查看已配对的鼠标和键盘电量。",
+  "en": "• Fixed USB detection and added battery readings for the MCHOSE G87.\n• Added battery readings for the LEOBOG GM3 over 2.4 GHz.\n• Added separate mouse and keyboard readings for supported devices paired with an ASUS ROG OMNI receiver."
 }

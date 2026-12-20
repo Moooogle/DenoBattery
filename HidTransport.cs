@@ -34,6 +34,7 @@ static partial class DeviceReader
     {
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
         BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
+            or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni
             ? [] : [target.Reading(null)];
         string path = target.Port.Path;
         lock (Busy)
@@ -47,7 +48,9 @@ static partial class DeviceReader
             try
             {
                 if (target.Profile.Protocol == BatteryProtocol.StandardHid) return ReadStandard(target);
+                if (target is OmniTarget omni) return await UsbQueries.ReadOmni(omni, SendOmni);
                 using var channel = new HidChannel(target);
+                if (target.Profile.Protocol == BatteryProtocol.LeobogGm3) await Task.Delay(180);
                 if (shared)
                 {
                     using var other = OpenShort(target);
@@ -62,10 +65,24 @@ static partial class DeviceReader
             }
             finally { lock (Busy) Busy.Remove(path); }
         });
-        int deadline = target.Passive ? 6000 : shared ? 4200 :
+        int deadline = target.Passive ? 6000 : shared || target is OmniTarget ? 4200 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
         return done == work ? await work : missed;
+    }
+
+    // A busy OMNI keyboard collection must not suppress a working mouse, or vice versa.
+    static async Task<byte[]?> SendOmni(UsbTarget target, byte[] request, Func<byte[], bool> accept)
+    {
+        try
+        {
+            using var channel = new HidChannel(target);
+            return await channel.Send(request, accept, 1000);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     sealed class HidChannel : IDisposable
@@ -89,7 +106,8 @@ static partial class DeviceReader
                     uint access = device.Profile.Protocol is BatteryProtocol.Razer or BatteryProtocol.BlackSharkX
                         or BatteryProtocol.WlMouse or BatteryProtocol.Avnera or BatteryProtocol.Stinger
                         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
-                        or BatteryProtocol.Dareu or BatteryProtocol.Nano8K ? 0u : 0xc0000000u;
+                        or BatteryProtocol.Dareu or BatteryProtocol.Nano8K or BatteryProtocol.LeobogGm3
+                        or BatteryProtocol.MchoseG87 ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) throw new IOException();
                     if (device.Listener == null) return;
@@ -129,6 +147,8 @@ static partial class DeviceReader
                             BatteryProtocol.Razer or BatteryProtocol.BlackSharkX => 65,
                             BatteryProtocol.WlMouse or BatteryProtocol.Avnera => 100,
                             BatteryProtocol.Stinger => 50,
+                            BatteryProtocol.MchoseG87 => 25,
+                            BatteryProtocol.LeobogGm3 => 30,
                             BatteryProtocol.Eweadn => 200,
                             BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
                                 or BatteryProtocol.Dareu => 30,

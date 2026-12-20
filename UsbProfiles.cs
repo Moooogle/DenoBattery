@@ -8,7 +8,8 @@ enum BatteryProtocol
     Vgn, MonsGeek, Haste, Haste2, V9, A7, NearLink, L7Mix, Eweadn, K7, MHub, G3, HidPlus, Razer,
     Centurion, Avnera, BlackShark, BlackSharkX, SharkPa, WlMouse, Finalmouse, Bragi, CorsairVoid,
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
-    Msi, Raigor, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm
+    Msi, Raigor, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
+    LeobogGm3, RogOmni, MchoseG87
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -26,15 +27,18 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
-        or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux or BatteryProtocol.Dareu || Listener != null;
+        or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux or BatteryProtocol.Dareu
+        or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 || Listener != null;
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
+        if (Profile.Protocol == BatteryProtocol.MchoseG87)
+            return new(Port.Path, name, DeviceKind.Keyboard, level, level.HasValue ? Connection.Device : Connection.Usb);
         if (name.Length == 0 && Port.Product.IndexOf("dongle", StringComparison.OrdinalIgnoreCase) < 0 &&
             Port.Product.IndexOf("receiver", StringComparison.OrdinalIgnoreCase) < 0)
             name = InputIdentity.Model(Port.Product);
         // A dedicated Razer receiver identifies the model even when the mouse sleeps.
-        return new(Port.Path, level.HasValue || Profile.Protocol == BatteryProtocol.Razer ? name : "",
+        return new(Port.Path, level.HasValue || Profile.Protocol is BatteryProtocol.Razer or BatteryProtocol.LeobogGm3 ? name : "",
             Profile.Kind, level, Connection.Receiver);
     }
 }
@@ -74,6 +78,8 @@ static partial class UsbProfiles
         Add(BatteryProtocol.BitMouse, "373B:124F 373B:1155 373B:1154+", "ATK Zero");
         Add(BatteryProtocol.BitMouse, "373B:124C+", "VXE R1 NK");
         Add(BatteryProtocol.BitMouse, "373B:1216 373B:12CD");
+        Add(BatteryProtocol.LeobogGm3, "258A:0138", "LEOBOG GM3");
+        Add(BatteryProtocol.RogOmni, "0B05:1ACE", "ROG OMNI");
         Add(BatteryProtocol.Razer, "1532:00B7", "Razer DeathAdder V3 Pro");
         Add(BatteryProtocol.Razer, "1532:00BF", "Razer DeathAdder V4 Pro");
         Add(BatteryProtocol.Razer, "1532:00A6", "Razer Viper V2 Pro");
@@ -120,6 +126,7 @@ static partial class UsbProfiles
         Add(BatteryProtocol.A7, "38A6:0001", "AULA A7 Pro", DeviceKind.Earbuds);
 
         const DeviceKind kb = DeviceKind.Keyboard;
+        Add(BatteryProtocol.MchoseG87, "41E4:2201+", "MCHOSE G87", kb);
         Add(BatteryProtocol.MonsGeek, "3151:4011", "MonsGeek", kb);
         Add(BatteryProtocol.ByKeyboard, "3554:FA09 41E4:2001 3554:FA08 3554:FB40", "", kb);
         Add(BatteryProtocol.ByKeyboard, "41E4:2004", "MCHOSE G98 V2", kb);
@@ -137,8 +144,13 @@ static partial class UsbProfiles
     public static UsbTarget? Match(string code, HidPort[] ports)
     {
         if (!Profiles.TryGetValue(code, out var profile)) return null;
+        if (profile.Protocol == BatteryProtocol.RogOmni) return OmniTarget.Match(code, profile, ports);
         bool Accept(HidPort p) => profile.Protocol switch
         {
+            BatteryProtocol.LeobogGm3 => p.Interface(1) && p.Is(0xff02, 2) && p.Input == 8 &&
+                p.Output == 0 && p.Feature == 520 && p.Product.Trim().Equals("Gaming MS", StringComparison.OrdinalIgnoreCase),
+            BatteryProtocol.MchoseG87 => p.Interface(1) && p.Is(0xff00, 1) && p.Input == 8 &&
+                p.Output == 0 && p.Feature == 520 && p.Product.Trim().Equals("MCHOSE G87", StringComparison.OrdinalIgnoreCase),
             BatteryProtocol.Razer when code is "1532:00E5" or "1532:00E6" or "1532:00E2" or "1532:00E3" =>
                 p.Interface(3) && p.Is(12, 1) && p.Feature == 91 && p.Output == 0,
             BatteryProtocol.Razer => p.Interface(0) && p.Is(1, 2) &&

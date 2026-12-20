@@ -64,7 +64,7 @@ static partial class DeviceReader
             }
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
-            if (parent == null && UsbProfiles.RazerModel(code) != null)
+            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"))
             {
                 diagnostic($"{id}  接口不匹配或不唯一 / skipped");
                 continue;
@@ -92,7 +92,10 @@ static partial class DeviceReader
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
                 continue;
             }
-            devices.RemoveAll(d => d.Id.Equals("usb:" + group.Key, StringComparison.OrdinalIgnoreCase));
+            if (target.Profile.Protocol == BatteryProtocol.LeobogGm3)
+                target = target with { InputId = "usb:" + group.Key };
+            else
+                devices.RemoveAll(d => d.Id.Equals("usb:" + group.Key, StringComparison.OrdinalIgnoreCase));
             targets.Add(target);
         }
         var readings = await Task.WhenAll(targets.Select(PollBounded));
@@ -103,8 +106,8 @@ static partial class DeviceReader
             var values = result.Where(d => d.Percent.HasValue).Select(d => $"{d.Kind} {d.Percent}%");
             diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
                 string.Join(", ", values.DefaultIfEmpty("无有效读数 / no valid reply")));
-            if (target.InputId != null && result.Any(d => d.Percent.HasValue))
-                devices.RemoveAll(d => d.Id == target.InputId);
+            if (target.InputId != null && result.Length != 0)
+                devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
         }
         return devices.ToArray();

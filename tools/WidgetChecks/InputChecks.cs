@@ -98,10 +98,15 @@ static class InputChecks
         check(Usb("Unknown Z", Both) == null && Usb("", Both) == null && Usb("Keyboard Mouse Combo", Both) == null &&
               Usb("Gaming Mouse", Keyboard) == null && Usb("Gaming Keyboard", Mouse) == null,
             "复合身份不明、键鼠套装和接口名称冲突不猜类型");
+        var g87 = Usb("MCHOSE G87", Both, @"USB\VID_41E4&PID_2201\keyboard");
+        check(g87 is { Kind: DeviceKind.Keyboard, Connection: Connection.Usb, Name: "MCHOSE G87" } &&
+            WidgetState.From([InputIdentity.BuiltIn, g87], []).Rows is [{ Id: "" }, { Name: "MCHOSE G87" }] &&
+            Usb("", Mouse, @"USB\VID_41E4&PID_2201\keyboard") == null,
+            "G87 宏鼠标接口不占鼠标行，未取得电量时外接键盘优先于内置键盘");
         check(Usb("USB Receiver", Both) == null && Usb("Logi Bolt", Mouse) == null &&
               Usb("无线接收器", Keyboard) == null && Usb("KVM", Both) == null &&
               Usb("Dongle", Mouse) == null &&
-              UsbProfiles.Codes.Where(code => UsbProfiles.RazerModel(code) == null).All(code => Usb("Keyboard", Both,
+              UsbProfiles.Codes.Where(code => UsbProfiles.RazerModel(code) == null && code != "41E4:2201").All(code => Usb("Keyboard", Both,
                 @"USB\VID_" + code.Replace(":", "&PID_") + @"\device") == null),
             "已适配的设备走原协议，接收器和切换器不会额外显示成键鼠");
         check(Usb("Touchpad", Mouse) == null && Usb("Precision Trackpad", Mouse) == null &&

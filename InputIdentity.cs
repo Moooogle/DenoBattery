@@ -136,7 +136,11 @@ sealed class PhysicalInput(string id)
         if (UsbProfiles.RazerModel(code) is string receiver)
             return new("usb:" + id, receiver, DeviceKind.Mouse, null,
                 UsbProfiles.IsCable(code) ? Connection.Usb : Connection.Dongle);
-        if (UsbProfiles.Identify(id) != null) return null;
+        // G87 exposes an auxiliary mouse collection even when connected by cable.
+        if (code == "41E4:2201" && keyboard)
+            return new("usb:" + id, "MCHOSE G87", DeviceKind.Keyboard, null, Connection.Usb);
+        // 0138 is shared with unrelated products. Preserve normal input discovery until a match.
+        if (code != "258A:0138" && UsbProfiles.Identify(id) != null) return null;
         string name = conflicting ? "" : product;
         string text = name.ToLowerInvariant();
         bool Has(params string[] words) => words.Any(text.Contains);
