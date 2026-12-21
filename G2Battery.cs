@@ -14,10 +14,34 @@ static class G2Battery
 {
     internal static byte[] Query() => [0xaa,0xec,0xd0,0,0,0x66];
 
-    internal static int? Parse(byte[] b) =>
-        b.Length == 7 && b[0] == 0xbb && b[1] == 0xec && b[2] == 0xd0 &&
-        b[3] == 0 && b[4] == 1 && b[5] <= 100 &&
-        (b.Take(6).Sum(v => (int)v) & 255) == b[6] ? b[5] : null;
+    // A notification may contain a prefix or several complete frames.
+    internal static int? Parse(byte[] b)
+    {
+        for (int i = 0; i + 7 <= b.Length; ++i)
+        {
+            if (b[i] is not (0xbb or 0xcc) || b[i+1] != 0xec || b[i+2] != 0xd0) continue;
+            int length = (b[i+3] << 8) | b[i+4];
+            int end = i + 5 + length;
+            if (length == 0 || end >= b.Length || b[i+5] > 100) continue;
+            int sum = 0;
+            for (int j = i; j < end; ++j) sum += b[j];
+            if ((sum & 255) == b[end]) return b[i+5];
+        }
+        return null;
+    }
+
+    // MI_00 is the present USB audio function, independent of HID access.
+    // Use it only for identification. Never open it or send USB commands.
+    internal static void AddAudioFallback(List<BatteryDevice> devices, IEnumerable<string> usb)
+    {
+        const string prefix = @"USB\VID_35BB&PID_A209&MI_00\";
+        var audio = usb.Where(id => id.StartsWith(prefix,StringComparison.OrdinalIgnoreCase) &&
+            id.Length > prefix.Length).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (audio.Length == 1 && devices.Any(Eligible)) return;
+        if (audio.Length > 1) devices.RemoveAll(Eligible);
+        foreach (string id in audio)
+            devices.Add(new(id,"HECATE G2",DeviceKind.Earbuds,null,Connection.Dongle));
+    }
 
     internal static bool Eligible(BatteryDevice device) =>
         device.Kind == DeviceKind.Earbuds && device.Name == "HECATE G2" &&
@@ -92,7 +116,7 @@ static class G2Battery
                     {
 #if NETFRAMEWORK
                         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                        timeout.CancelAfter(12000);
+                        timeout.CancelAfter(20000);
                         return await Read(timeout.Token);
 #else
                         await Task.CompletedTask;
@@ -142,7 +166,7 @@ static class G2Battery
             catch (Exception) { } // radio was removed
         }
         watcher.Received += Heard;
-        try { watcher.Start(); await Task.Delay(3200,token); }
+        try { watcher.Start(); await Task.Delay(8000,token); }
         finally { watcher.Received -= Heard; watcher.Stop(); }
         if (discovery.Single() is not ulong address) return null;
         using var device = await Complete(BluetoothLEDevice.FromBluetoothAddressAsync(address),token);
@@ -167,9 +191,10 @@ static class G2Battery
         {
             try
             {
-                if (args.CharacteristicValue.Length != 7) return;
+                uint length = args.CharacteristicValue.Length;
+                if (length is < 7 or > 512) return;
                 using var reader = DataReader.FromBuffer(args.CharacteristicValue);
-                var b = new byte[7];
+                var b = new byte[length];
                 reader.ReadBytes(b);
                 if (Parse(b) is int n) value.TrySetResult(n);
             }
@@ -187,7 +212,7 @@ static class G2Battery
             writer.WriteBytes(Query());
             if (await Complete(tx.WriteValueAsync(writer.DetachBuffer(),GattWriteOption.WriteWithoutResponse),token)
                 != GattCommunicationStatus.Success) return null;
-            return await Task.WhenAny(value.Task,Task.Delay(2400,token)) == value.Task ? await value.Task : null;
+            return await Task.WhenAny(value.Task,Task.Delay(4000,token)) == value.Task ? await value.Task : null;
         }
         finally
         {

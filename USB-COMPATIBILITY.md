@@ -9,6 +9,11 @@
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
 
+## 1.2.8 电量读取修正
+
+- 小米机械键盘 MK71 Pro（`2717:50A8`、`2717:50A9`）按[小米官方驱动](https://www.mi.com/service/smart/59479/drivers) G-HUB 1.1.0.31 的键盘接口和状态查询格式实现。常规 HID 电量字段仍优先。厂商查询只使用唯一的 `FF1C:0092` 64 字节双向接口，发送 `04 20 00 1A 06` 后补零，读取偏移 8 的百分比。已移除 1.2.6 按 X1 鼠标推测的 Feature 请求。回归测试按原厂格式模拟回复，并保留 T1 同系列鼠标的独立电量。
+- HECATE G2 无线版 `35BB:A209` 的 HID 接口不可用时，可以从当前存在的 [MI_00 音频接口](https://github.com/leeytsang/Hecate-G2-Control/blob/18eeb2cf0c2b7674cbe756ab4618fe8461635b82/README.md)识别接收器。电量仍走独立蓝牙服务。按[公开协议](https://github.com/leeytsang/Hecate-G2-Control/blob/18eeb2cf0c2b7674cbe756ab4618fe8461635b82/src/PeripheralBattery.Core/Protocols/EdifierBleProtocol.cs)核对每帧的命令、长度、校验和与百分比，已回放[带前缀的 61% 通知](https://github.com/leeytsang/Hecate-G2-Control/blob/18eeb2cf0c2b7674cbe756ab4618fe8461635b82/tests/PeripheralBattery.Core.Tests/EdifierBleProtocolTests.cs)。7.1 版 `35BB:A009` 只使用 Windows 提供的蓝牙电量，未确认其接收器支持独立电量查询。以上未连接反馈人的设备实测。
+
 ## 1.2.7 新增范围与限制
 
 - 部分狼蛛 V3 Pro 等鼠标使用 `3554:FB35` 接收器或 `3554:FB36` 插线连接。按同一物理设备的 FF02、FF03、FF04 和 FF05 接口校验后使用 17 字节 CompX 协议。共享编号不代表品牌，只有设备明确上报时才显示具体型号。验证采用[接口记录](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/274)、[同系列查询格式](https://github.com/ferloom/Wireless-Device-Battery-Monitor/pull/1328)和回放数据，未逐台实测。

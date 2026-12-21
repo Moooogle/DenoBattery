@@ -23,35 +23,34 @@ static partial class UsbChecks
             UsbProfiles.Match(cable.Code,compx.Where(x => x.Page != 0xff05).ToArray()) == null &&
             Target(radio.Code,compx.Select(p=>p with {Product="AULA V3PRO"}).ToArray()).Reading(45).Name == "AULA V3 Pro",
             "FB35 与 FB36 核对同一物理接口组，拒绝重复控制端口，只认明确型号");
-        var mi = new HidPort("hid&mi_02",0xff01,1,0,0,65);
+        var mi = Port(0xff1c,0x92,64);
         var mk = Target("2717:50A9",mi);
-        var ask = Packet(65,0,2,8,0x81,0,2);
-        ask[63] = 0x8d;
-        var power = Packet(65,0,1,8,0x81,1,2,0,58);
-        power[63] = 0xc7;
+        // G-HUB 1.1.0.31 keyboard status request. Responses are synthetic.
+        var ask = Packet(64,4,0x20,0,0x1a,6);
+        var power = Packet(64,4,0x5a,0,0x1a,6,0,0,0,58);
         var keyboard = Session(mk, q => q!.SequenceEqual(ask) ? [ask,power] : []).Single();
         var t1 = Target("249A:5C2F", new HidPort("other&mi_02",1,0,33,33,0));
         var mouse = Session(t1,q => q == null ? [Packet(33,0,0xc0,1,67,0)] : []).Single();
         check(WidgetState.From([keyboard,mouse],[]).Rows is
             [{Kind:DeviceKind.Mouse,Percent:67},{Name:"Xiaomi MK71 Pro", Percent:58}] &&
-            mk.Feature && UsbProfiles.Match(mk.Code,[mi,mi]) == null &&
-            UsbProfiles.Match(mk.Code,[mi with { Feature=64 }]) == null &&
-            UsbProfiles.Match(mk.Code,[mi with { Page=1 }]) == null &&
-            UsbProfiles.Match(mk.Code,[mi with { Path="hid&mi_00" }]) == null,
-            "MK71 Pro 与 T1 同系列接收器分别显示，G-HUB 模拟帧校验接口及请求");
-        var bad = power.ToArray(); bad[7]++;
+            !mk.Feature && UsbProfiles.Match(mk.Code,[mi,mi]) == null &&
+            UsbProfiles.Match(mk.Code,[mi with { Input=32 }]) == null &&
+            UsbProfiles.Match(mk.Code,[mi with { Usage=1 }]) == null &&
+            UsbProfiles.Match(mk.Code,[new("hid&mi_02",0xff01,1,0,0,65)]) == null,
+            "MK71 Pro 只用原厂 FF1C 键盘指令，与 T1 分别显示，不向鼠标 Feature 接口发送请求");
+        var bad = power.ToArray(); bad[7]=0xff;
         int count = 0;
-        check(Session(mk,q => { count++; return [q!,bad,Packet(65,0,1,8,0x81,1,0,0,60)]; }).Length == 0 &&
+        check(Session(mk,q => { count++; return [q!,bad,Packet(64,4,0x20,0,0x1a,6,0,0,0xfe,58),
+            Packet(64,4,0,0,0x1a,6,0,0,0,101), Packet(64,4,0,0,0x1b,6,0,0,0,58),power[..14]]; }).Length == 0 &&
             count == 1 && Session(mk,q => []).Length == 0,
-            "小米键盘静默、回显、坏校验或索引错误不产生电量，不轮试其他命令");
+            "小米键盘拒绝静默、回显、设备错误、越界、错命令和短包，不轮试其他命令");
         var wired = Target("2717:50A8",mi);
-        var mode = Packet(65,0,3,8,0x81); mode[63] = 0x8c;
-        check(Session(wired,q => q![5] == 0 ? [mode] : [power]).Single().Percent == 58,
-            "仅收到有效模式拒绝帧才切换小米查询索引");
+        check(Session(wired,q => q!.SequenceEqual(ask) ? [Packet(64,4,0x85,0,0x1a,6,0,0,0,100,1)] : [])
+            .Single().Percent == 100, "MK71 Pro 另一 USB 编号按原厂格式读取充电中的电量");
         var level = new HidPort("media",12,1,3,0,0);
         var candidate = keyboard with {Percent=null, Connection=Connection.Usb};
         check(DeviceReader.StandardTarget(mk.Code,candidate,[(level,0)]) is {StandardInput:true} &&
-            DeviceReader.StandardTarget(mk.Code,candidate,[(level,0),(mi,2)]) is {StandardInput:false} &&
+            DeviceReader.StandardTarget(mk.Code,candidate,[(level,0),(mi with {Feature=65},2)]) is {StandardInput:false} &&
             DeviceReader.StandardTarget(mk.Code,candidate,[(level,0),(level,0)]) == null &&
             DeviceReader.StandardTarget(mk.Code,candidate,[(level with {Page=1,Usage=6},0)]) == null &&
             DeviceReader.StandardTarget(mk.Code,candidate,[(level with {Input=500},0)]) == null,
@@ -103,6 +102,33 @@ static partial class UsbChecks
         var g2 = UsbProfiles.G2Receiver("35BB:A209",
             new HidPort(@"HID\VID_35BB&PID_A209&MI_03\unit",0xff02,2,64,64,0))!;
         var air = new G2Battery.Discovery();
+        const string audio = @"USB\VID_35BB&PID_A209&MI_00\unit";
+        var audioOnly = new List<BatteryDevice>();
+        G2Battery.AddAudioFallback(audioOnly,[audio,audio.ToLowerInvariant(),audio.Replace("A209","A009")]);
+        var bothPorts = new List<BatteryDevice>{g2};
+        G2Battery.AddAudioFallback(bothPorts,[audio]);
+        check(audioOnly.Count == 1 && G2Battery.Eligible(audioOnly[0]) && !audioOnly[0].Online &&
+            bothPorts.SequenceEqual([g2]) && !FeedbackReport.Build(audioOnly.ToArray(),[]).Contains("unit"),
+            "G2 仅有 USB 音频接口时也能发现 A209，不重复计入 HID，不泄露设备路径");
+        G2Battery.AddAudioFallback(bothPorts,[audio,audio+"2"]);
+        check(bothPorts.Count(G2Battery.Eligible) == 2 && bothPorts.All(d=>!d.Online),
+            "双 G2 接收器保留歧义，不把蓝牙读数分配给其中一台");
+        check(G2Battery.Parse(Hex("00 0A 13 BB EC D0 00 01 3D B5")) == 61 &&
+            G2Battery.Parse(Hex("BB EC D1 00 01 3D B6 CC EC D0 00 02 3D 01 C8")) == 61 &&
+            G2Battery.Parse(Hex("BB EC D0 FF FF 3D B5")) == null,
+            "G2 回放含前缀的公开 61% 通知，兼容合并通知和旧帧头，拒绝截断长度");
+        var g2Panel = WidgetState.From([new("m","",DeviceKind.Mouse,31),new("k","",DeviceKind.Keyboard,63),
+            audioOnly[0] with { Connection=Connection.Receiver,Percent=G2Battery.Parse(Hex("00 0A 13 BB EC D0 00 01 3D B5")) }],[]);
+        check(g2Panel.Rows is [{Percent:31},{Percent:63},{Kind:DeviceKind.Earbuds,Percent:61,Online:true}],
+            "G2 电量独立显示，不覆盖原有键鼠读数");
+        var classic = HeadsetReader.ConnectedDevice(new HeadsetReader.Device
+            {Address=4,Connected=1,Name="HECATE G2 Wireless 7.1"})!;
+        var win = new BluetoothReadings();
+        win.Observe("g2",@"BTHENUM\DEV_000000000004\test",null,"",74);
+        var classicDevices = new List<BatteryDevice>{ classic };
+        win.Apply(classicDevices);
+        check(classicDevices.Single().Percent == 74 && !G2Battery.Eligible(classic),
+            "G2 Wireless 7.1 按已连接设备地址读取 Windows 蓝牙电量，不向它发送 A209 命令");
         air.Observe(7,"EDIFIER BLE",false);
         air.Observe(7,"",true);
         check(G2Battery.Eligible(g2) && !G2Battery.Eligible(g2 with {Id=g2.Id.Replace("A209","A009")}) &&

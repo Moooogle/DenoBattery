@@ -29,7 +29,7 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux or BatteryProtocol.Dareu
         or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature
-        or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired || Listener != null;
+        or BatteryProtocol.AulaWired || Listener != null;
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
@@ -250,7 +250,7 @@ static partial class UsbProfiles
             ports.Count(p => p.Is(0xffef,0) && p.Duplex(64) && p.Feature == 0) == 1;
         bool Accept(HidPort p) => profile.Protocol switch
         {
-            BatteryProtocol.Mk71 => p.Interface(2) && p.Page >= 0xff00 && p.Feature == 65,
+            BatteryProtocol.Mk71 => p.Is(0xff1c,0x92) && p.Duplex(64),
             BatteryProtocol.AulaWired => p.Is(0xff00,1) && p.Feature == 520,
             BatteryProtocol.EposH3 => p.Interface(3) && p.Is(0xffff,1) && p.Duplex(107) && p.Feature == 0,
             BatteryProtocol.Yjx => p.Interface(2) && p.Is(0xff01,0x10) && p.Feature == 0 &&

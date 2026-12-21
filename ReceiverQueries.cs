@@ -2,25 +2,15 @@ namespace DenoBattery;
 
 static partial class UsbQueries
 {
-    // Xiaomi G-HUB battery status, feature 0. The device, not the USB
-    // product string, must confirm the transport index and the checksum.
+    // G-HUB 1.1.0.31 requests six keyboard status bytes at offset zero.
+    // The request carries the little-endian sum of bytes 3..63 at 1..2.
     static async Task<BatteryDevice[]> Mk71(UsbTarget d, Exchange send)
     {
-        byte first = d.Code == "2717:50A9" ? (byte)2 : (byte)0;
-        foreach (byte index in new[] { first, (byte)(first ^ 2) })
-        {
-            var request = Frame(65,0,2,8,0x81,0,index);
-            request[63] = (byte)Sum(request,63);
-            var reply = await send(request,b => b.Length == 65 && b[0] == 0 &&
-                b[2] == 8 && b[3] == 0x81 && b[5] == index && b[6] == 0 &&
-                b[63] == Sum(b,63) && b[64] == 0 &&
-                (b[1] == 1 && b[4] == 1 && b[7] <= 100 || b[1] == 3 && b[4] == 0),350);
-            if (reply == null) return [];
-            if (reply[1] == 1)
-                return [new(d.Port.Path, d.Profile.Model, DeviceKind.Keyboard, reply[7])];
-            // Only a valid "wrong mode" reply permits the alternate index.
-        }
-        return [];
+        var request = Frame(64,4,0x20,0,0x1a,6);
+        var reply = await send(request, b => b.Length == 64 && b[0] == 4 && b[3] == 0x1a &&
+            b[4] == 6 && b[5] == 0 && b[6] == 0 && b[7] < 0xfe && b[8] <= 100 &&
+            b[9] <= 2 && !b.SequenceEqual(request), 900);
+        return reply == null ? [] : [new(d.Port.Path,d.Profile.Model,DeviceKind.Keyboard,reply[8])];
     }
 
     static async Task<BatteryDevice[]> AulaWired(UsbTarget d, Exchange send)

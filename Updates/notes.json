@@ -1,5 +1,5 @@
 {
-  "version": "1.2.7",
-  "zh": "• 修复部分狼蛛 V3 Pro 等鼠标通过接收器或 USB 连接时显示未知的问题。\n• 保留 1.2.6 的宏碁键鼠识别、小米与狼蛛键盘电量查询和 HECATE G2 无线版 A209 蓝牙电量支持。",
-  "en": "• Fixed detection of mice such as the AULA V3 Pro when using a receiver or USB cable.\n• Includes the Acer, Xiaomi, AULA and HECATE G2 Wireless A209 improvements from 1.2.6."
+  "version": "1.2.8",
+  "zh": "• 修正小米机械键盘 MK71 Pro 的 USB 电量查询。\n• 修复漫步者 HECATE G2 无线版 A209 的接收器漏识别和部分蓝牙电量通知漏读。请同时开启耳机和电脑蓝牙，并保留接收器。",
+  "en": "• Corrected USB battery queries for the Xiaomi MK71 Pro keyboard.\n• Fixed missed receiver detection and Bluetooth battery notifications on the HECATE G2 Wireless A209. Keep the receiver plugged in and enable both the headset and PC Bluetooth."
 }

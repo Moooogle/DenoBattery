@@ -27,13 +27,22 @@ static partial class DeviceReader
     {
         var compositeIds = new HashSet<string>();
         var devices = ReadInputs(diagnostic, usbOnly, compositeIds);
+        BatteryDevice[] Finish()
+        {
+            if (!usbOnly)
+            {
+                G2Battery.AddAudioFallback(devices,DeviceIds("USB"));
+                G2Battery.Refresh(devices,diagnostic);
+            }
+            return devices.ToArray();
+        }
         HidD_GetHidGuid(out var hidGuid);
         if (CM_Get_Device_Interface_List_SizeW(out uint count, ref hidGuid, null, 0) != 0 || count <= 1)
-            return devices.ToArray();
+            return Finish();
 
         var paths = new char[count];
         if (CM_Get_Device_Interface_ListW(ref hidGuid, null, paths, count, 0) != 0)
-            return devices.ToArray();
+            return Finish();
 
         var ports = new List<(string Code, string Parent, HidPort Port)>();
         var standard = new List<(string Code, string Parent, HidPort Port, int Type)>();
@@ -140,8 +149,7 @@ static partial class DeviceReader
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
         }
-        if (!usbOnly) G2Battery.Refresh(devices,diagnostic);
-        return devices.ToArray();
+        return Finish();
     }
 
     static string ProductName(SafeFileHandle handle)

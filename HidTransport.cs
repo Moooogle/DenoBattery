@@ -112,7 +112,7 @@ static partial class DeviceReader
                         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
                         or BatteryProtocol.Dareu or BatteryProtocol.Nano8K or BatteryProtocol.LeobogGm3
                         or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature or BatteryProtocol.AulaWired
-                        or BatteryProtocol.Mk71 ? 0u : 0xc0000000u;
+                        ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) throw new IOException();
                     if (device.Listener == null) return;
@@ -155,7 +155,6 @@ static partial class DeviceReader
                             BatteryProtocol.Stinger => 50,
                             BatteryProtocol.MchoseG87 => 25,
                             BatteryProtocol.AulaWired => 30,
-                            BatteryProtocol.Mk71 => 4,
                             BatteryProtocol.XcFeature => 20,
                             BatteryProtocol.LeobogGm3 => 30,
                             BatteryProtocol.Eweadn => 200,
