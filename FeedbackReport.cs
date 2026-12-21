@@ -61,6 +61,7 @@ sealed class FeedbackReport
         ("32C2:0018", "ACER OKR232") => "Acer OKR232",
         ("1915:1025" or "B6A4:4001" or "3554:FA09" or "258A:010C", "AULA F99") => "AULA F99",
         ("B6A4:4001", "LB-M8") => "LB-M8",
+        ("3554:FB35" or "3554:FB36", "AULA V3 PRO") => "AULA V3 Pro",
         ("258A:010C", "AULA F99 PRO") => "AULA F99 Pro",
         ("1395:0303" or "1395:0101", "EPOS H3PRO HYBRID") => "EPOS H3PRO Hybrid",
         ("35BB:A209" or "35BB:A009", "HECATE G2") => "HECATE G2",

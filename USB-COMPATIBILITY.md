@@ -4,10 +4,14 @@
 
 ## 如何理解测试结果
 
-- 电乃的电量协议表包含 348 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的电量协议表包含 350 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 1.2.7 新增范围与限制
+
+- 部分狼蛛 V3 Pro 等鼠标使用 `3554:FB35` 接收器或 `3554:FB36` 插线连接。按同一物理设备的 FF02、FF03、FF04 和 FF05 接口校验后使用 17 字节 CompX 协议。共享编号不代表品牌，只有设备明确上报时才显示具体型号。验证采用[接口记录](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/274)、[同系列查询格式](https://github.com/ferloom/Wireless-Device-Battery-Monitor/pull/1328)和回放数据，未逐台实测。
 
 ## 1.2.6 新增范围与限制
 

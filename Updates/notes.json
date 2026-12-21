@@ -1,5 +1,5 @@
 {
-  "version": "1.2.6",
-  "zh": "• 改善宏碁 OKR232 同系列键鼠接收器识别，键盘和鼠标分别显示。\n• 新增小米 MK71 Pro 和狼蛛 F99 系列的电量查询。需匹配设备接口和有效回复。\n• 漫步者 HECATE G2 无线版 A209 使用低功耗蓝牙读取电量。请打开电脑蓝牙，保持耳机开机。其他接收器版本可能只显示连接状态。",
-  "en": "• Improved detection of Acer OKR232-style receivers. Mouse and keyboard status are shown separately.\n• Added battery queries for Xiaomi MK71 Pro and AULA F99 series keyboards with compatible interfaces and verified replies.\n• HECATE G2 Wireless A209 uses Bluetooth LE for battery readings. Enable Bluetooth on your PC and turn on the headset. Other receivers may show connection status only."
+  "version": "1.2.7",
+  "zh": "• 修复部分狼蛛 V3 Pro 等鼠标通过接收器或 USB 连接时显示未知的问题。\n• 保留 1.2.6 的宏碁键鼠识别、小米与狼蛛键盘电量查询和 HECATE G2 无线版 A209 蓝牙电量支持。",
+  "en": "• Fixed detection of mice such as the AULA V3 Pro when using a receiver or USB cable.\n• Includes the Acer, Xiaomi, AULA and HECATE G2 Wireless A209 improvements from 1.2.6."
 }

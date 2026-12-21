@@ -75,7 +75,7 @@ static partial class DeviceReader
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
             if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"
-                or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018"
+                or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018" or "3554:FB35" or "3554:FB36"
                 or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"))
             {
                 diagnostic($"{id}  接口不匹配或不唯一 / skipped");

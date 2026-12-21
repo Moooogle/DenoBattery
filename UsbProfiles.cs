@@ -33,6 +33,13 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
+        if (Code is "3554:FB35" or "3554:FB36")
+        {
+            if (Port.Product.Trim().ToUpperInvariant() is "AULA V3 PRO" or "AULA V3PRO")
+                name = "AULA V3 Pro";
+            var connection = Profile.Cable && !level.HasValue ? Connection.Usb : Connection.Receiver;
+            return new(Port.Path,name,DeviceKind.Mouse,level,connection,ShowReceiver: !Profile.Cable && !level.HasValue);
+        }
         if (Code == "3554:FA09" && Profile.Protocol == BatteryProtocol.ByKeyboard && level == null)
             return new(Port.Path, name, DeviceKind.Keyboard, null, Connection.Receiver, ShowReceiver:true);
         if (Profile.Protocol == BatteryProtocol.MchoseG87)
@@ -181,6 +188,7 @@ static partial class UsbProfiles
         AddWireless(Add);
         Add(BatteryProtocol.Compx, "3554:F508 3554:F507+ 3710:5406 3710:3414+ 3554:F58C+ 35BB:D017");
         Add(BatteryProtocol.Compx, "3554:F55D", "Redragon M916 Pro");
+        Add(BatteryProtocol.Compx, "3554:FB35 3554:FB36+");
         Add(BatteryProtocol.Compx, "3554:F5D5", "Taidu TSG808");
         Add(BatteryProtocol.Compx, "3554:F527 35BB:D3FB 35BB:D3FA+ 35BB:D3FC+ 35BB:D3FD+");
         Add(BatteryProtocol.Compx, "3554:F512", "Chimera V2");
@@ -268,6 +276,11 @@ static partial class UsbProfiles
             BatteryProtocol.G3 => p.Is(0xff01, 0x10) && p.Duplex(65) &&
                 p.Product.IndexOf("G3", StringComparison.OrdinalIgnoreCase) >= 0,
             BatteryProtocol.BitMouse => p.Is(0xff05, 1) && p.Output == 64 && p.Input is >= 8 and <= 65,
+            BatteryProtocol.Compx when code is "3554:FB35" or "3554:FB36" =>
+                p.Is(0xff02,2) && p.Duplex(17) && p.Feature == 0 &&
+                ports.Count(x => x.Is(0xff04,2) && x.Duplex(0) && x.Feature == 8) == 1 &&
+                ports.Any(x => x.Is(0xff05,0) && x.Input == 8 && x.Output == 0 && x.Feature == 0) &&
+                ports.Any(x => x.Is(0xff03,0) && x.Input == 8 && x.Output == 0 && x.Feature == 0),
             BatteryProtocol.Compx => p.Is(0xff02, 2) && p.Duplex(17),
             BatteryProtocol.Areson or BatteryProtocol.AresonSteps => p.Is(0xff02, 2) && p.Feature == 17,
             BatteryProtocol.Rapoo when code == "24AE:1464" => p.Is(0xff00, 2) && p.Duplex(19) && p.Feature == 0,

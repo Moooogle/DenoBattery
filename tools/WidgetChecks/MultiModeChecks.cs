@@ -4,6 +4,25 @@ static partial class UsbChecks
 {
     static void MultiModeChecks(Action<bool,string> check)
     {
+        var control = Port(0xff02,2,17);
+        HidPort[] compx = [control,Port(0xff04,2,0,8),new("p5",0xff05,0,8,0,0),new("p3",0xff03,0,8,0,0),
+            new("m0",1,2,8,0,0),new("m1",1,2,8,0,0),new("keys",1,6,9,2,0)];
+        var radio = Target("3554:FB35",compx);
+        var cable = Target("3554:FB36",compx.Select(p => p with { Path="wired-" + p.Path }).ToArray());
+        var status = Packet(17,8,3); status[16] = 0x4a;
+        var battery = Packet(17,8,4); battery[16] = 0x49;
+        var good = Hex("08 04 00 00 00 02 5F 00 0F F0 00 00 00 00 00 00 E9");
+        var sleep = Packet(17,8,3,0,0,0,1,0); sleep[16] = 0x49;
+        var dual = WidgetState.From([radio.Reading(null),cable.Reading(95)],[]);
+        check(Replay(radio,(status,sleep)) == null && Replay(radio,(status,null),(battery,good)) == 95 &&
+            Replay(cable,(battery,good)) == 95 && cable.Reading(null).Connection == Connection.Usb &&
+            dual.Rows[0].Id == cable.Port.Path && dual.Rows[0].Name == "" && dual.OnlineCount == 1,
+            "FB35 接收器和 FB36 插线同时存在时有效读数优先，休眠不查询电量，不猜品牌");
+        check(UsbProfiles.Match(radio.Code,[control]) == null &&
+            UsbProfiles.Match(radio.Code,[..compx,control]) == null &&
+            UsbProfiles.Match(cable.Code,compx.Where(x => x.Page != 0xff05).ToArray()) == null &&
+            Target(radio.Code,compx.Select(p=>p with {Product="AULA V3PRO"}).ToArray()).Reading(45).Name == "AULA V3 Pro",
+            "FB35 与 FB36 核对同一物理接口组，拒绝重复控制端口，只认明确型号");
         var mi = new HidPort("hid&mi_02",0xff01,1,0,0,65);
         var mk = Target("2717:50A9",mi);
         var ask = Packet(65,0,2,8,0x81,0,2);

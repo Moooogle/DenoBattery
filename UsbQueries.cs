@@ -107,7 +107,7 @@ static partial class UsbQueries
             case BatteryProtocol.Areson:
             case BatteryProtocol.AresonSteps:
                 bool split = p != BatteryProtocol.Compx;
-                if (!split && !profile.Cable && d.Code == "3554:F527")
+                if (!split && !profile.Cable && d.Code is "3554:F527" or "3554:FB35")
                 {
                     var online = Frame(17, 8, 3);
                     online[16] = 0x4a;

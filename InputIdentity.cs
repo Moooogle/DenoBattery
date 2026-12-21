@@ -157,6 +157,8 @@ sealed class PhysicalInput(string id)
         // G87 exposes an auxiliary mouse collection even when connected by cable.
         if (code == "41E4:2201" && keyboard)
             return new("usb:" + id, "MCHOSE G87", DeviceKind.Keyboard, null, Connection.Usb);
+        if ((code is "3554:FB35" or "3554:FB36") && mouse && !Functions.HasFlag(InputFunctions.Other))
+            return new("usb:" + id, "", DeviceKind.Mouse, null, code == "3554:FB36" ? Connection.Usb : Connection.Dongle);
         // A composite mouse can survive enumeration even when the vendor
         // collection is busy or absent. Its VID/PID doesn't tell us the model.
         if ((code is "249A:5C2F" or "248D:5B5F" or "1D57:FA65" or "32C2:0018") &&
