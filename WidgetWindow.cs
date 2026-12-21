@@ -38,6 +38,9 @@ sealed class WidgetWindow : IDisposable
     internal const string ClassName = "DenoBattery.Widget";
     private const string SettingsPath = @"HKEY_CURRENT_USER\Software\DenoBattery";
     private const int Width = WidgetArtwork.Width, Margin = 12;
+    private const uint WsExLayered = 0x00080000, WsExToolWindow = 0x80, WsExNoActivate = 0x08000000;
+    private const int HwndBottom = 1;
+    private const uint SwpNoActivate = 0x0010, SwpShowWindow = 0x0040;
     private int Height => WidgetArtwork.HeightFor(state);
     private readonly bool demo;
     private readonly Action showMenu;
@@ -76,8 +79,7 @@ sealed class WidgetWindow : IDisposable
                 Name = ClassName, Cursor = LoadCursorW(0, 32512) };
             if (RegisterClassW(ref wc) == 0)
                 throw new Win32Exception();
-            // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, WS_POPUP
-            window = CreateWindowExW(0x08080088, ClassName, ui.App, 0x80000000,
+            window = CreateWindowExW(WsExLayered | WsExToolWindow | WsExNoActivate, ClassName, ui.App, 0x80000000,
                 0, 0, Width, Height, 0, 0, module, 0);
             if (window == 0)
                 throw new Win32Exception();
@@ -151,7 +153,8 @@ sealed class WidgetWindow : IDisposable
             area.Left, Math.Max(area.Left, area.Right - Width));
         int y = Clamp(requested?.Y ?? area.Top + Margin,
             area.Top, Math.Max(area.Top, area.Bottom - Height));
-        if (!SetWindowPos(window, -1, x, y, Width, Height, 0x0010u | (show ? 0x0040u : 0u)) && show)
+        // Showing or resizing the panel must keep it behind already-open apps.
+        if (!SetWindowPos(window, HwndBottom, x, y, Width, Height, SwpNoActivate | (show ? SwpShowWindow : 0u)) && show)
             throw new Win32Exception();
         if (show && !IsVisible) throw new InvalidOperationException(ClassName);
     }
@@ -171,6 +174,8 @@ sealed class WidgetWindow : IDisposable
     {
         switch (message)
         {
+            case 0x0021: // WM_MOUSEACTIVATE
+                return 3; // MA_NOACTIVATE keeps the click for dragging and patting.
             case 0x0113 when wParam == AnimationTimer:
                 if (IsVisible) PaintFrame(initial: false);
                 return 0;

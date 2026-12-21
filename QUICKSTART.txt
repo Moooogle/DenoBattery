@@ -8,7 +8,8 @@ If startup fails, choose Yes to view the latest error in %LOCALAPPDATA%\DenoBatt
 If there is no dialog, run Support\Check-Startup.cmd. Review the local report
 before sharing it. Windows crash details may include your folder paths.
 
-Drag the panel to move it. Right-click it or click Deno’s portrait in the
+The panel stays behind apps and borderless fullscreen games. Return to the
+desktop to see it. Drag it to move it. Right-click it or click Deno’s portrait in the
 system tray to show or hide it, reset its position, or refresh.
 Choose Quit Deno at the bottom of either menu to close the app completely.
 Open 语言 / Language to switch between English, 简体中文 and the Windows default.
