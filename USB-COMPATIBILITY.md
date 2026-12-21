@@ -9,6 +9,13 @@
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
 
+## 1.2.5 新增范围与限制
+
+- 狼蛛 SC580 系列共用的 `248D:5B5F` 和 `1D57:FA65` 鼠标接收器在电量接口不可用时保留接收器状态。`A8A5:2255` 的不同接口名称冲突时不指定型号。协议匹配后只替换同一个物理接收器的占位行。
+- `320F:5088` 的部分键盘缺少 FFEF 集合。对于无法确认查询协议的变体，核对同一设备的键盘、宏键、鼠标、33 字节辅助接口和 FF1C 集合后仅显示接收器。[共享编号与协议](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/src/drivers/atk_keyboard.cpp)
+- 迈从 `291D:385D` 接收器在没有有效电量时单独显示接收器状态。S9 PRO、G9、V9 的早期硬件不发送电量查询。未取得确切产品名时不标注具体型号。[协议与硬件差异](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/mchose_headset.py)
+- 以上显示逻辑使用设备接口组合和模拟回复回放测试。接收器状态不参与在线设备计数。诊断仅补充与硬件编号匹配的预设型号，不包含原始设备名称。
+
 ## 1.2.4 新增范围与限制
 
 - EPOS H3PRO Hybrid 有线（`1395:0101`）和无线（`1395:0303`）均检查 107 字节接口、目标地址和 CRC。无线先确认耳机在线，再查询电量。仅插接收器时不显示耳机。回放采用公开有线 40% 报文与按协议构造的无线回复。[有线报文](https://github.com/Sapd/HeadsetControl/pull/631/files) · [接收器协议](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/families/builtin/epos_h3pro_dongle.json)

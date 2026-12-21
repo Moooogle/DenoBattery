@@ -154,8 +154,10 @@ sealed class PhysicalInput(string id)
         // G87 exposes an auxiliary mouse collection even when connected by cable.
         if (code == "41E4:2201" && keyboard)
             return new("usb:" + id, "MCHOSE G87", DeviceKind.Keyboard, null, Connection.Usb);
-        // IN9 and T1 Pro share an XCTECH dongle. Its presence cannot establish charge or a model.
-        if (code == "249A:5C2F" && Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
+        // A composite mouse can survive enumeration even when the vendor
+        // collection is busy or absent. Its VID/PID doesn't tell us the model.
+        if ((code is "249A:5C2F" or "248D:5B5F" or "1D57:FA65") &&
+            Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
             return new("usb:" + id, "", DeviceKind.Mouse, null, Connection.Dongle);
         if (keyboard && !internalPort && !Functions.HasFlag(InputFunctions.Other))
         {
@@ -168,8 +170,8 @@ sealed class PhysicalInput(string id)
             if (!conflicting && InputIdentity.IsF99(product) && UsbProfiles.Identify(id) == null)
                 return new("usb:" + id, "AULA F99", DeviceKind.Keyboard, null, Connection.Usb);
         }
-        if (code == "A8A5:2255" && mouse && !conflicting)
-            return new("usb:" + id, product.ToUpperInvariant() is "EWEADN E7 PRO" or "EWEADN E7" ? product : "",
+        if (code == "A8A5:2255" && mouse && !internalPort && !Functions.HasFlag(InputFunctions.Other))
+            return new("usb:" + id, !conflicting && (product.ToUpperInvariant() is "EWEADN E7 PRO" or "EWEADN E7") ? product : "",
                 DeviceKind.Mouse, null, Connection.Dongle);
         // 0138 is shared with unrelated products. Preserve normal input discovery until a match.
         if (code != "258A:0138" && UsbProfiles.Identify(id) != null) return null;

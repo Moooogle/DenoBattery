@@ -6,7 +6,8 @@ enum Connection { Device, Receiver, Wired, Usb, BuiltIn, Dongle, Bluetooth }
 enum ReadingAge { Current, Recent, Historical }
 
 record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
-    Connection Connection = Connection.Device, ReadingAge Age = ReadingAge.Current, bool Estimated = false)
+    Connection Connection = Connection.Device, ReadingAge Age = ReadingAge.Current, bool Estimated = false,
+    bool ShowReceiver = false)
 {
     public string Level(int value) => (Estimated ? "~" : "") + value + "%";
     public bool Live => Age != ReadingAge.Historical;

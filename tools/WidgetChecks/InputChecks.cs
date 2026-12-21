@@ -111,7 +111,7 @@ static class InputChecks
               Usb("无线接收器", Keyboard) == null && Usb("KVM", Both) == null &&
               Usb("Dongle", Mouse) == null &&
               UsbProfiles.Codes.Where(code => UsbProfiles.RazerModel(code) == null &&
-                  code is not ("41E4:2201" or "249A:5C2F" or "A8A5:2255")).All(code => Usb("Keyboard", Both,
+                  code is not ("41E4:2201" or "249A:5C2F" or "A8A5:2255" or "248D:5B5F" or "1D57:FA65")).All(code => Usb("Keyboard", Both,
                 @"USB\VID_" + code.Replace(":", "&PID_") + @"\device") == null),
             "已适配的设备走原协议，接收器和切换器不会额外显示成键鼠");
         check(Usb("Touchpad", Mouse) == null && Usb("Precision Trackpad", Mouse) == null &&

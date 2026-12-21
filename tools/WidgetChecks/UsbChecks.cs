@@ -245,6 +245,12 @@ static partial class UsbChecks
         }
         var paired = Packet(64,1,0xa0,0,0,0,0x25,0x1c,0,0,0x94,0x1a);
         var activeMouse = Packet(64,3,0x12,7,0,0,64);
+        var fromReceiver = Read(Packet(64,1,0xa0),Packet(64,3,0x12,7,0,0,49),null);
+        var laptop = WidgetState.From([InputIdentity.BuiltIn,..fromReceiver],[]);
+        check(UsbProfiles.Identify(@"USB\VID_0B05&PID_1ACE\unit") == code &&
+            laptop.Rows is [{Name:"ROG OMNI", Kind:DeviceKind.Mouse, Percent:49},
+                {Kind:DeviceKind.Keyboard, Connection:Connection.BuiltIn}] && laptop.OnlineCount == 2,
+            "OMNI 已识别、配对型号缺失，模拟 49% 有效鼠标回复与内置键盘并存");
         var activeKeyboard = Packet(64,2,0x12,1,0,0,0,77);
         var devices = Read(paired,activeMouse,activeKeyboard);
         check(devices is [{Name:"ROG Harpe Ace Aim Lab Edition",Percent:64}, {Name:"ROG Azoth X",Percent:77}] &&

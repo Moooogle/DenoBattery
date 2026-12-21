@@ -102,13 +102,16 @@ static partial class DeviceReader
                 devices.Add(new("keyboard:" + group.Key, "", DeviceKind.Keyboard, null, Connection.Dongle));
             if (target == null)
             {
+                var detected = UsbProfiles.KeyboardReceiver(group.First().Code, collections) ??
+                    UsbProfiles.FixedHeadset(group.First().Code, collections);
+                if (detected != null) devices.Add(detected);
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
                 continue;
             }
             if (target.Profile.Protocol == BatteryProtocol.LeobogGm3)
                 target = target with { InputId = "usb:" + group.Key };
             else
-                devices.RemoveAll(d => d.Id.Equals("usb:" + group.Key, StringComparison.OrdinalIgnoreCase));
+                RemoveInputFallback(devices, group.Key);
             targets.Add(target);
         }
         var readings = await Task.WhenAll(targets.Select(PollBounded));
@@ -125,6 +128,9 @@ static partial class DeviceReader
         }
         return devices.ToArray();
     }
+
+    internal static void RemoveInputFallback(List<BatteryDevice> devices, string parent) =>
+        devices.RemoveAll(d => d.Id.Equals("usb:" + parent, StringComparison.OrdinalIgnoreCase));
 
     private static string? UsbParent(string path)
     {

@@ -100,6 +100,79 @@ static partial class UsbChecks
             UsbProfiles.Match(turbo.Code,[Port(0xff82,1,64)]) == null,
             "V9 Turbo+ 同时有两个厂商接口时只使用 FF90，排除外接电源冻结值");
         ReceiverIdentity(check);
+        CompositePanels(check);
+    }
+
+    static void CompositePanels(Action<bool,string> check)
+    {
+        const InputFunctions both = InputFunctions.Mouse | InputFunctions.Keyboard;
+        BatteryDevice Usb(string code) => InputChecks.Usb("", both,
+            @"USB\VID_" + code.Replace(":", "&PID_") + @"\test") ?? throw new Exception(code);
+        var builtin = InputIdentity.BuiltIn;
+        var external = WidgetState.From([builtin, Usb("4C4A:9002"), Usb("A8A5:2255")],[]);
+        check(external.Rows is [{Kind:DeviceKind.Mouse, Connection:Connection.Dongle, Online:false},
+            {Kind:DeviceKind.Keyboard, Connection:Connection.Dongle, Online:false}] &&
+            external.OnlineCount == 1 && external.Rows.All(d => d.Name.Length == 0 && d.Percent == null),
+            "复合键鼠与内置键盘并存时分别显示两个接收器，未报型号不猜测");
+        var conflicting = new PhysicalInput(@"USB\VID_A8A5&PID_2255\unit");
+        conflicting.Observe(InputFunctions.Mouse, "", "EWEADN E7 PRO", false);
+        conflicting.Observe(InputFunctions.Keyboard, "", "Different device", false);
+        check(conflicting.Resolve(true) is {Name:"", Kind:DeviceKind.Mouse, Online:false},
+            "共用鼠标接收器的接口名称冲突时保留接收器，丢弃不确定的型号");
+        var wired = WidgetState.From([Usb("2E3C:C365"), builtin, Usb("248D:5B5F")],[]);
+        check(wired.Rows is [{Kind:DeviceKind.Mouse, Online:false, Connection:Connection.Dongle},
+                {Name:"WIN 60 HE", Connection:Connection.Wired, Percent:null}] &&
+            InputChecks.Usb("", both | InputFunctions.Other, @"USB\VID_248D&PID_5B5F\unit") == null &&
+            InputChecks.Usb("", InputFunctions.Keyboard, @"USB\VID_1D57&PID_FA65\unit") == null,
+            "WIN 60 HE 和 248D 在厂商接口不可用时仍各有一行，排除其他类型");
+        var v9 = Target("291D:385D", Port(0xff22,1,0,64), Port(0xff21,1,2,16),
+            Port(0xff82,1,64), Port(0xff90,1,64,0,"MCHOSE V9 PRO"));
+        var idle = Session(v9, _ => []).Single();
+        foreach (var model in new[] {"MCHOSE S9 PRO","MCHOSE G9","MCHOSE V9"})
+        {
+            HidPort[] controls = [v9.Port with {Product=""}, Port(0xff22,1,0,64,model)];
+            check(UsbProfiles.Match(v9.Code,controls) == null &&
+                UsbProfiles.FixedHeadset(v9.Code,controls) is {Online:false, Percent:null} known && known.Name == model,
+                model + " 与 V9 PRO 同编号，但不发送电量命令");
+        }
+        HidPort[] ports = [new("macro",1,6,16,0,0), new("sleep",1,128,2,0,0),
+            new("media",12,1,3,0,0), Port(0xff1c,0x92,64), Port(1,0,33),
+            new("pointer",1,2,8,0,0), new("keyboard",1,6,9,2,65)];
+        const string ev = "320F:5088";
+        var keyboard = UsbProfiles.KeyboardReceiver(ev,ports)!;
+        var all = WidgetState.From([Usb("1D57:FA65"),keyboard,idle],[]);
+        check(UsbProfiles.Match(ev,ports) == null &&
+            all.Rows is [{Kind:DeviceKind.Mouse},{Kind:DeviceKind.Keyboard},{Kind:DeviceKind.Earbuds}] &&
+            all.OnlineCount == 0 && all.Rows.All(d => d.Id.Length > 0 && d.Percent == null) &&
+            UsbProfiles.KeyboardReceiver(ev,[..ports,ports[3]]) == null &&
+            UsbProfiles.KeyboardReceiver(ev,ports.Where(p => p.Usage != 0).ToArray()) == null &&
+            UsbProfiles.KeyboardReceiver("320F:5055",ports) == null,
+            "FA65、无 FFEF 的 5088 键盘与 V9 接收器同时显示，不猜型号、在线或电量");
+        foreach (string code in new[] {"248D:5B5F","1D57:FA65","A8A5:2255"})
+        {
+            var first = Usb(code);
+            var second = first with { Id = first.Id + "-2" };
+            var seen = new List<BatteryDevice> {first,second};
+            DeviceReader.RemoveInputFallback(seen, first.Id.Substring(4).ToLowerInvariant());
+            check(seen.SequenceEqual(new[]{second}), code + " 协议命中只移除同一物理接收器的占位行");
+        }
+        var active = Session(v9, _ => [Packet(64,85,101,49,2)]).Single();
+        var history = new ReadingHistory();
+        history.Merge([active],0);
+        var expired = history.Merge([idle],90_001).Single();
+        check(v9.Port.Page == 0xff90 && idle is { Name:"MCHOSE V9 PRO", Online:false, Percent:null } &&
+            WidgetState.From([idle],[]).Rows.Length == 3 && expired == idle &&
+            UiText.For(Language.Chinese).ConnectionLabel(idle) == "接收器已连接" &&
+            UiText.For(Language.English).ConnectionLabel(idle) == "Receiver connected" &&
+            active is { Percent:49, Online:true, ShowReceiver:false },
+            "V9 PRO 回复超时、过期只显示接收器，收到有效电量后恢复在线");
+        var report = FeedbackReport.Build([..wired.Rows,
+            new(@"HID\VID_291D&PID_385D\test", "MCHOSE V9 PRO", DeviceKind.Earbuds, 42),
+            new(@"HID\VID_248D&PID_5B5F\test", "AULA SC580SE Alice", DeviceKind.Mouse, 66),
+            new(@"HID\VID_1234&PID_5678\test", "AULA SC580", DeviceKind.Mouse, 67)],[]);
+        check(report.Contains("model=WIN 60 HE") && report.Contains("model=MCHOSE V9 PRO") &&
+            !report.Contains("AULA") && !report.Contains("Alice") && !report.Contains(@"\test"),
+            "诊断只补充与编号一致的已知型号，不夹带自定义名称或实例路径");
     }
 
     static void ReceiverIdentity(Action<bool,string> check)

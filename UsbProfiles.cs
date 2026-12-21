@@ -36,6 +36,13 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(Port.Path, name, DeviceKind.Keyboard, level, level.HasValue ? Connection.Device : Connection.Usb);
         if (Profile.Protocol == BatteryProtocol.EposH3 && Profile.Cable)
             return new(Port.Path, name, DeviceKind.Earbuds, level, level.HasValue ? Connection.Device : Connection.Usb);
+        // Keep receiver identity separate from radio link status. A missing
+        // sample must still go through normal retries and history expiry.
+        if (Code == "291D:385D" && Profile.Protocol == BatteryProtocol.V9)
+            return new(Port.Path, UsbProfiles.MchoseHeadset(Port.Product) ?? "", DeviceKind.Earbuds, level,
+                Connection.Receiver, ShowReceiver: !level.HasValue);
+        if (Code == "320F:5088" && Profile.Protocol == BatteryProtocol.Evision && !level.HasValue)
+            return new(Port.Path, name, DeviceKind.Keyboard, null, Connection.Receiver, ShowReceiver: true);
         if (name.Length == 0 && Port.Product.IndexOf("dongle", StringComparison.OrdinalIgnoreCase) < 0 &&
             Port.Product.IndexOf("receiver", StringComparison.OrdinalIgnoreCase) < 0)
             name = InputIdentity.Model(Port.Product);
@@ -59,6 +66,38 @@ static partial class UsbProfiles
             ? profile.Model : null;
 
     public static bool IsCable(string? code) => code != null && Profiles.TryGetValue(code, out var p) && p.Cable;
+
+    internal static string? MchoseHeadset(string product) => product.Trim().ToUpperInvariant() switch
+    {
+        "MCHOSE V9 PRO" => "MCHOSE V9 PRO",
+        "MCHOSE G9 PRO" => "MCHOSE G9 PRO",
+        "MCHOSE S9 PRO" => "MCHOSE S9 PRO",
+        "MCHOSE G9" => "MCHOSE G9",
+        "MCHOSE V9" => "MCHOSE V9",
+        _ => null
+    };
+
+    // Older BLK P1 models share the VID/PID and control interface with V9 PRO
+    // but have no battery command. Never open them for a status request.
+    internal static BatteryDevice? FixedHeadset(string code, HidPort[] ports)
+    {
+        if (code != "291D:385D") return null;
+        var port = ports.FirstOrDefault(p => MchoseHeadset(p.Product) is "MCHOSE S9 PRO" or "MCHOSE G9" or "MCHOSE V9");
+        return port == null ? null : new(port.Path, MchoseHeadset(port.Product)!, DeviceKind.Earbuds, null, Connection.Dongle);
+    }
+
+    // This variant lacks the FFEF interface. Its collections identify the
+    // keyboard receiver, but do not select a model-specific query.
+    internal static BatteryDevice? KeyboardReceiver(string code, HidPort[] ports)
+    {
+        if (code != "320F:5088") return null;
+        bool One(int page, int usage, int input, int output, int feature = 0) =>
+            ports.Count(p => p.Is(page,usage) && p.Input == input && p.Output == output && p.Feature == feature) == 1;
+        if (!One(1,6,9,2,65) || !One(1,6,16,0) || !One(1,0,33,33) ||
+            !One(1,2,8,0) || !One(0xff1c,0x92,64,64)) return null;
+        var port = ports.Single(p => p.Is(0xff1c,0x92) && p.Duplex(64) && p.Feature == 0);
+        return new(port.Path, "", DeviceKind.Keyboard, null, Connection.Dongle);
+    }
 
     internal static BatteryDevice? G2Receiver(string code, HidPort port) =>
         code is "35BB:A209" or "35BB:A009" && port.Interface(3) && port.Is(0xff02,2) &&
@@ -168,6 +207,7 @@ static partial class UsbProfiles
     public static UsbTarget? Match(string code, HidPort[] ports)
     {
         if (!Profiles.TryGetValue(code, out var profile)) return null;
+        if (FixedHeadset(code, ports) != null) return null;
         if (profile.Protocol == BatteryProtocol.RogOmni) return OmniTarget.Match(code, profile, ports);
         // When the product string is unavailable, require both companion
         // collections on the same physical keyboard. Leave the model unnamed.

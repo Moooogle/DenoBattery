@@ -1,5 +1,5 @@
 {
-  "version": "1.2.4",
-  "zh": "• 新增 EPOS H3PRO Hybrid 有线和无线电量读取。耳机已连接时，电量暂缺也能显示。\n• 修复前行者 E7 PRO 和英菲克 IN9 升级版接收器被跳过的问题。部分 E7 固件会一直返回 100%，因此暂不显示该读数。\n• 改善狼蛛 F99、小米 MK71 Pro、宏碁 OKR232 和漫步者 G2 的识别。部分连接方式只能显示连接状态。",
-  "en": "• Added wired and wireless battery readings for EPOS H3PRO Hybrid. A connected headset stays visible even if the battery request times out.\n• Fixed detection of EWEADN E7 PRO and Inphic IN9 receivers. Some E7 firmware always reports 100%, so Deno hides that reading.\n• Improved detection of AULA F99, Xiaomi MK71 Pro, Acer OKR232 and HECATE G2. Some connections only show device or receiver status."
+  "version": "1.2.5",
+  "zh": "• 修复部分无线鼠标接收器在电量接口不可用时从面板消失的问题。\n• 修复部分外接键盘只显示为内置键盘，以及部分迈从耳机接收器无读数时被隐藏的问题。接收器已连接不代表设备在线。\n• 反馈预览会显示更多已核实的设备型号，仍然隐藏自定义设备名。",
+  "en": "• Fixed missing mouse receivers when the battery interface is unavailable.\n• Fixed some external keyboard receivers being hidden behind the built-in keyboard and some MCHOSE headset receivers disappearing without a reading. A connected receiver does not imply the device is online.\n• Feedback previews now include more verified models while keeping custom device names private."
 }

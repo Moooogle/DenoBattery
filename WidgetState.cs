@@ -11,12 +11,12 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
     {
         var rows = ((DeviceKind[])Enum.GetValues(typeof(DeviceKind)))
             .Where(kind => kind != DeviceKind.Earbuds || devices.Any(d => d.Kind == kind &&
-                (d.Connection != Connection.Receiver || d.Percent.HasValue)))
+                (d.Connection != Connection.Receiver || d.Percent.HasValue || d.ShowReceiver)))
             .Select(kind => devices.Where(d => d.Kind == kind)
                 .OrderBy(d => !d.Live).ThenBy(d => d.Percent ?? 101)
                 // A recognized external keyboard dongle has a useful status even
                 // on a laptop. A sleeping, unidentified receiver does not.
-                .ThenBy(d => !d.Online && d.Connection != Connection.Dongle)
+                .ThenBy(d => !d.Online && d.Connection != Connection.Dongle && !d.ShowReceiver)
                 .ThenBy(d => d.Connection == Connection.BuiltIn).ThenBy(d => !d.Online)
                 .ThenBy(d => d.Name.Length == 0).ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault()

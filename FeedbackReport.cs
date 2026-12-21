@@ -46,6 +46,23 @@ sealed class FeedbackReport
         return Environment.OSVersion.Version.ToString();
     }
 
+    // Only return constants. USB product strings can contain personal names.
+    static string? VerifiedModel(string? code, string name) => (code, name.ToUpperInvariant()) switch
+    {
+        ("248D:5B5F", "AULA SC580SE") => "AULA SC580SE",
+        ("248D:5B5F", "AULA SC580") => "AULA SC580",
+        ("2E3C:C365", "WIN 60 HE") => "WIN 60 HE",
+        ("A8A5:2255", "EWEADN E7 PRO") => "EWEADN E7 PRO",
+        ("A8A5:2255", "EWEADN E7") => "EWEADN E7",
+        ("291D:385D", _) => UsbProfiles.MchoseHeadset(name),
+        ("320F:5088", "ATK V75K" or "V75K") => "ATK V75K",
+        ("320F:5088", "RAINY 75") => "Rainy 75",
+        ("2717:50A9", "XIAOMI MK71 PRO") => "Xiaomi MK71 Pro",
+        ("1395:0303" or "1395:0101", "EPOS H3PRO HYBRID") => "EPOS H3PRO Hybrid",
+        ("35BB:A209" or "35BB:A009", "HECATE G2") => "HECATE G2",
+        _ => null
+    };
+
     public static string Build(BatteryDevice[] devices, string[] trace)
     {
         var app = typeof(FeedbackReport).Assembly;
@@ -73,7 +90,7 @@ sealed class FeedbackReport
             var selected = rows.FirstOrDefault(row => row.Kind == d.Kind);
             string status = selected?.Id == d.Id ? "panel" : selected == null ? "hidden" : "lower-priority";
             string code = UsbProfiles.HardwareId(d.Id) ?? "-";
-            string model = UsbProfiles.RazerModel(code) ?? InputIdentity.KnownModel(d.Name) ?? "-";
+            string model = UsbProfiles.RazerModel(code) ?? VerifiedModel(code, d.Name) ?? InputIdentity.KnownModel(d.Name) ?? "-";
             lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {d.Percent?.ToString() ?? "-"} model={model}");
         }
         foreach (var row in rows.Where(d => d.Id.Length == 0)) lines.Add($"empty {row.Kind}");
