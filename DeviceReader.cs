@@ -43,7 +43,8 @@ static partial class DeviceReader
         {
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
-            if (id == null || code == null && !usbOnly && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
+            bool g2 = id is "35BB:A209" or "35BB:A009";
+            if (id == null || code == null && !usbOnly && !g2 && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
             {
@@ -53,6 +54,13 @@ static partial class DeviceReader
             diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
                 $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
                 (code == null ? "  无电量协议 / no battery profile" : ""));
+            if (g2)
+            {
+                // Detection only. The G2 audio controls do not implement the GX03 battery command.
+                var audio = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength);
+                if (UsbProfiles.G2Receiver(id,audio) is { } receiver) devices.Add(receiver);
+                continue;
+            }
             if (code == null && (!inputIds.Contains(id) || caps.FeatureLength is < 2 or > 256)) continue;
             string? parent = UsbParent(path);
             if (code == null)
@@ -65,7 +73,8 @@ static partial class DeviceReader
             }
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
-            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"))
+            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"
+                or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"))
             {
                 diagnostic($"{id}  接口不匹配或不唯一 / skipped");
                 continue;
@@ -87,7 +96,10 @@ static partial class DeviceReader
                         group.First().Port, InputId: input.Id));
                 continue;
             }
-            var target = UsbProfiles.Match(group.First().Code, group.Select(x => x.Port).ToArray());
+            var collections = group.Select(x => x.Port).ToArray();
+            var target = UsbProfiles.Match(group.First().Code, collections);
+            if (group.First().Code == "32C2:0018" && UsbProfiles.HasKeyboardReceiver(collections))
+                devices.Add(new("keyboard:" + group.Key, "", DeviceKind.Keyboard, null, Connection.Dongle));
             if (target == null)
             {
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");

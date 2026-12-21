@@ -1,5 +1,5 @@
 {
-  "version": "1.2.3",
-  "zh": "• 修复英菲克 F1 二代等鼠标把接收器状态误显示为电量的问题。\n• 修复 ATK V75K 等无线键盘被跳过的问题，新增雷柏 VT3S V2 无线电量读取。\n• 英菲克 IN9 升级版等共用的接收器现在会显示连接状态，暂不显示电量。",
-  "en": "• Fixed incorrect battery percentages on the Inphic F1 Gen 2 and other mice using HS6209 receivers.\n• Fixed detection of the ATK V75K and similar wireless keyboards. Added wireless battery readings for the Rapoo VT3S V2.\n• The receiver used by the Inphic IN9 and other mice now shows its connection status. Battery readings are still unavailable for this receiver."
+  "version": "1.2.4",
+  "zh": "• 新增 EPOS H3PRO Hybrid 有线和无线电量读取。耳机已连接时，电量暂缺也能显示。\n• 修复前行者 E7 PRO 和英菲克 IN9 升级版接收器被跳过的问题。部分 E7 固件会一直返回 100%，因此暂不显示该读数。\n• 改善狼蛛 F99、小米 MK71 Pro、宏碁 OKR232 和漫步者 G2 的识别。部分连接方式只能显示连接状态。",
+  "en": "• Added wired and wireless battery readings for EPOS H3PRO Hybrid. A connected headset stays visible even if the battery request times out.\n• Fixed detection of EWEADN E7 PRO and Inphic IN9 receivers. Some E7 firmware always reports 100%, so Deno hides that reading.\n• Improved detection of AULA F99, Xiaomi MK71 Pro, Acer OKR232 and HECATE G2. Some connections only show device or receiver status."
 }

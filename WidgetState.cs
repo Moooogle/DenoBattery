@@ -14,7 +14,10 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
                 (d.Connection != Connection.Receiver || d.Percent.HasValue)))
             .Select(kind => devices.Where(d => d.Kind == kind)
                 .OrderBy(d => !d.Live).ThenBy(d => d.Percent ?? 101)
-                .ThenBy(d => !d.Online).ThenBy(d => d.Connection == Connection.BuiltIn)
+                // A recognized external keyboard dongle has a useful status even
+                // on a laptop. A sleeping, unidentified receiver does not.
+                .ThenBy(d => !d.Online && d.Connection != Connection.Dongle)
+                .ThenBy(d => d.Connection == Connection.BuiltIn).ThenBy(d => !d.Online)
                 .ThenBy(d => d.Name.Length == 0).ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault()
             ?? new BatteryDevice("", "", kind, null)).ToArray();

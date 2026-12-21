@@ -14,6 +14,7 @@ static partial class DeviceReader
     {
         // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
+            target.Code == "3554:FA09" ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
         lock (SlowPolls)
@@ -67,6 +68,7 @@ static partial class DeviceReader
         });
         int deadline = target.Passive ? 6000 : shared || target is OmniTarget ||
             target.Profile.Protocol == BatteryProtocol.Hs6209 ? 4200 :
+            target.Code == "3554:FA09" ? 3100 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
         return done == work ? await work : missed;
@@ -108,7 +110,7 @@ static partial class DeviceReader
                         or BatteryProtocol.WlMouse or BatteryProtocol.Avnera or BatteryProtocol.Stinger
                         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
                         or BatteryProtocol.Dareu or BatteryProtocol.Nano8K or BatteryProtocol.LeobogGm3
-                        or BatteryProtocol.MchoseG87 ? 0u : 0xc0000000u;
+                        or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) throw new IOException();
                     if (device.Listener == null) return;
@@ -149,6 +151,7 @@ static partial class DeviceReader
                             BatteryProtocol.WlMouse or BatteryProtocol.Avnera => 100,
                             BatteryProtocol.Stinger => 50,
                             BatteryProtocol.MchoseG87 => 25,
+                            BatteryProtocol.XcFeature => 20,
                             BatteryProtocol.LeobogGm3 => 30,
                             BatteryProtocol.Eweadn => 200,
                             BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux

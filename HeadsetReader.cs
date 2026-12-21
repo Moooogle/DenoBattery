@@ -9,6 +9,16 @@ static class HeadsetReader
     internal static bool IsHeadset(uint deviceClass, bool connected) =>
         connected && (deviceClass & 0x1FFC) is 0x0404 or 0x0408 or 0x0418;
 
+    internal static BatteryDevice? ConnectedDevice(Device info)
+    {
+        if (info.Connected == 0) return null;
+        string name = info.Name?.Trim() ?? "";
+        if (InputIdentity.WirelessKeyboard(name) is string keyboard)
+            return new($"bt-keyboard:{info.Address:X12}", keyboard, DeviceKind.Keyboard, null, Connection.Bluetooth);
+        return IsHeadset(info.Class, true) || InputIdentity.IsG2(name)
+            ? new($"headset:{info.Address:X12}", name, DeviceKind.Earbuds, null) : null;
+    }
+
     public static void AddConnected(List<BatteryDevice> devices)
     {
         var search = new Search { Size = Marshal.SizeOf<Search>(), Connected = 1 };
@@ -24,9 +34,7 @@ static class HeadsetReader
         {
             do
             {
-                if (!IsHeadset(info.Class, info.Connected != 0)) continue;
-                string name = info.Name?.Trim() ?? "";
-                devices.Add(new($"headset:{info.Address:X12}", name, DeviceKind.Earbuds, null));
+                if (ConnectedDevice(info) is { } device) devices.Add(device);
             }
             while (BluetoothFindNextDevice(cursor, ref info));
         }

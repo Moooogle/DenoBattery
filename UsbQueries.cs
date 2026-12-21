@@ -64,6 +64,21 @@ static partial class UsbQueries
         byte[]? r;
         switch (p)
         {
+            case BatteryProtocol.EposH3:
+                return (await EposBattery(d, exchange)).Percent;
+            case BatteryProtocol.XcMouse:
+                return await XcBattery(exchange);
+            case BatteryProtocol.Fa65:
+                r = await Ask(null, Fa65Reading, 1800);
+                if (r != null && r[1] is 0x73 or 0x74 && r[4] == 100)
+                {
+                    // A lone full reading can be emitted on reconnect.
+                    byte model = r[1];
+                    r = await Ask(null, b => Fa65Reading(b) && b[1] == model, 1800);
+                }
+                return r?[4];
+            case BatteryProtocol.Yjx:
+                return await YjxBattery(d.Port, exchange);
             case BatteryProtocol.MchoseG87:
                 // Wired report 06. Firmware may change the header flags and length on reply.
                 r = await Ask(Frame(520, 6, 0x82, 1, 0, 1, 0, 6, 0), b =>
@@ -135,6 +150,7 @@ static partial class UsbQueries
 
             case BatteryProtocol.ByKeyboard:
             case BatteryProtocol.Vgn:
+                if (d.Code == "3554:FA09") return await ByReceiver(exchange);
                 var by = Frame(20, 0x13, 0x4a, 1);
                 by[19] = 0x5e;
                 r = await Ask(by, b => b.Length == 20 && (Starts(b, 0x13, 0x4a, 1, 0) ||
@@ -170,10 +186,13 @@ static partial class UsbQueries
                     Math.Max(1L, System.Diagnostics.Stopwatch.Frequency / 1000));
 
             case BatteryProtocol.V9:
+                r = await Ask(Frame(size, 0x55, 0x65, 1), b => b.Length == 64 && Starts(b, 0x55, 0x65) &&
+                    b[2] is > 0 and <= 100 && (b[3] == 2 || b[3] == 4 && b[2] == 100 &&
+                    d.Code == "291D:385D" && d.Port.Product.Equals("MCHOSE V9 PRO", StringComparison.OrdinalIgnoreCase)), 1000);
+                return r?[2];
             case BatteryProtocol.A7:
                 r = await Ask(Frame(size, 0x55, 0x65, 1), b => b.Length >= 4 &&
-                    Starts(b, 0x55, 0x65) && b[2] <= 100 &&
-                    (p == BatteryProtocol.A7 ? b[3] is 0 or 2 : b[3] is 2 or 3 or 4));
+                    Starts(b, 0x55, 0x65) && b[2] <= 100 && b[3] is 0 or 2);
                 return r?[2];
 
             case BatteryProtocol.NearLink:

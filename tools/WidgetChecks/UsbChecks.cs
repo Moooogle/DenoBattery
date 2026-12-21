@@ -171,6 +171,7 @@ static partial class UsbChecks
         CompositeInputs(check);
         Omni(check);
         Wireless(check);
+        ReceiverChecks(check);
         Logitech(check);
     }
 

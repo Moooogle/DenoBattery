@@ -9,7 +9,7 @@ enum BatteryProtocol
     Centurion, Avnera, BlackShark, BlackSharkX, SharkPa, WlMouse, Finalmouse, Bragi, CorsairVoid,
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
-    LeobogGm3, RogOmni, MchoseG87
+    LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -23,24 +23,26 @@ record UsbProfile(BatteryProtocol Protocol, string Model, DeviceKind Kind = Devi
 record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listener = null, HidPort? ShortPort = null,
     string? InputId = null)
 {
-    public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka;
+    public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux or BatteryProtocol.Dareu
-        or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 || Listener != null;
+        or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature || Listener != null;
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
         if (Profile.Protocol == BatteryProtocol.MchoseG87)
             return new(Port.Path, name, DeviceKind.Keyboard, level, level.HasValue ? Connection.Device : Connection.Usb);
+        if (Profile.Protocol == BatteryProtocol.EposH3 && Profile.Cable)
+            return new(Port.Path, name, DeviceKind.Earbuds, level, level.HasValue ? Connection.Device : Connection.Usb);
         if (name.Length == 0 && Port.Product.IndexOf("dongle", StringComparison.OrdinalIgnoreCase) < 0 &&
             Port.Product.IndexOf("receiver", StringComparison.OrdinalIgnoreCase) < 0)
             name = InputIdentity.Model(Port.Product);
         // Older releases cached a link flag under the bare HS6209 interface path.
         var id = Profile.Protocol == BatteryProtocol.Hs6209 ? Port.Path + ":status01" : Port.Path;
         return new(id, level.HasValue || Profile.Protocol is BatteryProtocol.Razer or BatteryProtocol.LeobogGm3
-            or BatteryProtocol.Evision or BatteryProtocol.Rapoo ? name : "",
+            or BatteryProtocol.Evision or BatteryProtocol.Rapoo or BatteryProtocol.Yjx ? name : "",
             Profile.Kind, level, Connection.Receiver);
     }
 }
@@ -57,6 +59,20 @@ static partial class UsbProfiles
             ? profile.Model : null;
 
     public static bool IsCable(string? code) => code != null && Profiles.TryGetValue(code, out var p) && p.Cable;
+
+    internal static BatteryDevice? G2Receiver(string code, HidPort port) =>
+        code is "35BB:A209" or "35BB:A009" && port.Interface(3) && port.Is(0xff02,2) &&
+        port.Duplex(64) && port.Feature == 0
+            ? new(port.Path, "HECATE G2", DeviceKind.Earbuds, null, Connection.Dongle) : null;
+
+    // The same ID is sold with mice alone. Require the keyboard-first layout and
+    // a second keyboard report before showing a keyboard receiver, never a level.
+    internal static bool HasKeyboardReceiver(HidPort[] ports) =>
+        ports.Any(p => p.Interface(0) && p.Is(1,6) && p.Input == 9 && p.Output == 2 &&
+            p.Product.Equals("2.4G Wireless Receiver", StringComparison.OrdinalIgnoreCase)) &&
+        ports.Any(p => p.Interface(1) && p.Is(1,6) && p.Input == 16) &&
+        ports.Any(p => p.Interface(2) && p.Is(1,2) && p.Input == 7) &&
+        ports.Any(p => p.Interface(2) && p.Is(0xffb5,1) && p.Duplex(8));
 
     public static string? HardwareId(string path)
     {
@@ -82,6 +98,11 @@ static partial class UsbProfiles
         Add(BatteryProtocol.BitMouse, "373B:1216 373B:12CD");
         Add(BatteryProtocol.LeobogGm3, "258A:0138", "LEOBOG GM3");
         Add(BatteryProtocol.RogOmni, "0B05:1ACE", "ROG OMNI");
+        Add(BatteryProtocol.EposH3, "1395:0303 1395:0101+", "EPOS H3PRO Hybrid", DeviceKind.Earbuds);
+        Add(BatteryProtocol.Yjx, "A8A5:2255");
+        Add(BatteryProtocol.XcMouse, "249A:5C2F");
+        Add(BatteryProtocol.XcFeature, "248D:5B5F");
+        Add(BatteryProtocol.Fa65, "1D57:FA65");
         Add(BatteryProtocol.Razer, "1532:00B7", "Razer DeathAdder V3 Pro");
         Add(BatteryProtocol.Razer, "1532:00BF", "Razer DeathAdder V4 Pro");
         Add(BatteryProtocol.Razer, "1532:00A6", "Razer Viper V2 Pro");
@@ -155,6 +176,14 @@ static partial class UsbProfiles
             ports.Count(p => p.Is(0xffef,0) && p.Duplex(64) && p.Feature == 0) == 1;
         bool Accept(HidPort p) => profile.Protocol switch
         {
+            BatteryProtocol.EposH3 => p.Interface(3) && p.Is(0xffff,1) && p.Duplex(107) && p.Feature == 0,
+            BatteryProtocol.Yjx => p.Interface(2) && p.Is(0xff01,0x10) && p.Feature == 0 &&
+                (p.Duplex(64) && p.Product.ToUpperInvariant() is "EWEADN E7 PRO" or "EWEADN E7" or "AJ139 V2 MC" ||
+                 p.Duplex(65) && p.Product.ToUpperInvariant() is "USB RECEIVER" or "MCHOSE G7"),
+            BatteryProtocol.XcMouse => p.Interface(2) && (p.Is(1,0) || p.Is(0xff01,0x10)) &&
+                p.Duplex(33) && p.Feature == 0,
+            BatteryProtocol.XcFeature => p.Interface(1) && p.Is(0xff00,1) && p.Duplex(0) && p.Feature == 33,
+            BatteryProtocol.Fa65 => p.Interface(2) && p.Is(10,0) && p.Input == 5 && p.Output == 0 && p.Feature == 0,
             BatteryProtocol.LeobogGm3 => p.Interface(1) && p.Is(0xff02, 2) && p.Input == 8 &&
                 p.Output == 0 && p.Feature == 520 && p.Product.Trim().Equals("Gaming MS", StringComparison.OrdinalIgnoreCase),
             BatteryProtocol.MchoseG87 => p.Interface(1) && p.Is(0xff00, 1) && p.Input == 8 &&
@@ -193,9 +222,8 @@ static partial class UsbProfiles
             BatteryProtocol.Vgn => p.Is(0xff02, 2) && p.Duplex(20),
             BatteryProtocol.Haste => p.Is(0xff00, 1) && p.Interface(2) && p.Duplex(65),
             BatteryProtocol.Haste2 => p.Is(0xff00, 1) && p.Duplex(64),
-            BatteryProtocol.V9 or BatteryProtocol.A7 => (p.Is(0xff90, 1) ||
-                code.StartsWith("3837:") && p.Is(0xff82, 1)) &&
-                p.Input is >= 4 and <= 65 && p.Output is >= 3 and <= 65,
+            BatteryProtocol.V9 => p.Is(0xff90,1) && p.Duplex(64),
+            BatteryProtocol.A7 => p.Is(0xff90,1) && p.Input is >= 4 and <= 65 && p.Output is >= 3 and <= 65,
             BatteryProtocol.NearLink => p.Is(0xffa0, 2) && p.Duplex(64),
             BatteryProtocol.L7Mix => p.Is(0x8c, 1) && p.Duplex(33) && p.Feature == 1001 &&
                 p.Interface(profile.Cable ? 2 : 1) && p.Product.Equals("L7 Mix", StringComparison.OrdinalIgnoreCase),

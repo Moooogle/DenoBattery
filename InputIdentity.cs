@@ -50,6 +50,20 @@ static class InputIdentity
     public static bool IsWiredFs68(string product) => NormalizeProduct(product) is
         "flydigi fs68" or "flydigi fs68 gaming keyboard" or "flydigi fs68 multi-hall gaming keyboard";
 
+    public static bool IsF99(string product) => NormalizeProduct(product).Replace('-', ' ') is
+        "aula f99" or "aula f99 3.0" or "aula f99 5.0" or "aula f99 bt3.0" or "aula f99 bt5.0";
+
+    public static string? WirelessKeyboard(string product) => IsF99(product) ? "AULA F99" :
+        NormalizeProduct(product) switch
+        {
+            "acer okr232" or "okr232" or "acer okr232 keyboard" => "Acer OKR232",
+            "xiaomi mk71 pro" or "xiaomi mechanical keyboard mk71 pro" or "mk71 pro" => "Xiaomi MK71 Pro",
+            _ => null
+        };
+
+    public static bool IsG2(string product) => NormalizeProduct(product).Replace(" ", "") is
+        "hecateg2无线版" or "hecateg2wireless7.1" or "hecateg2wireless" or "hecateg2无线7.1";
+
     // Product strings may omit both the vendor and the device class.
     public static string? KnownModel(string product) => NormalizeProduct(product) switch
     {
@@ -63,6 +77,7 @@ static class InputIdentity
 
     public static DeviceKind? NamedKind(string product)
     {
+        if (WirelessKeyboard(product) != null) return DeviceKind.Keyboard;
         if (KnownModel(product) is string known)
             return known == "PRO X RAPID" ? DeviceKind.Keyboard : DeviceKind.Mouse;
         string text = product.ToLowerInvariant();
@@ -142,6 +157,20 @@ sealed class PhysicalInput(string id)
         // IN9 and T1 Pro share an XCTECH dongle. Its presence cannot establish charge or a model.
         if (code == "249A:5C2F" && Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
             return new("usb:" + id, "", DeviceKind.Mouse, null, Connection.Dongle);
+        if (keyboard && !internalPort && !Functions.HasFlag(InputFunctions.Other))
+        {
+            if (code == "2717:50A9")
+                return new("usb:" + id, "Xiaomi MK71 Pro", DeviceKind.Keyboard, null, Connection.Usb);
+            if (code == "2E3C:C365")
+                return new("usb:" + id, "WIN 60 HE", DeviceKind.Keyboard, null, Connection.Wired);
+            if (code == "4C4A:9002")
+                return new("usb:" + id, "", DeviceKind.Keyboard, null, Connection.Dongle);
+            if (!conflicting && InputIdentity.IsF99(product) && UsbProfiles.Identify(id) == null)
+                return new("usb:" + id, "AULA F99", DeviceKind.Keyboard, null, Connection.Usb);
+        }
+        if (code == "A8A5:2255" && mouse && !conflicting)
+            return new("usb:" + id, product.ToUpperInvariant() is "EWEADN E7 PRO" or "EWEADN E7" ? product : "",
+                DeviceKind.Mouse, null, Connection.Dongle);
         // 0138 is shared with unrelated products. Preserve normal input discovery until a match.
         if (code != "258A:0138" && UsbProfiles.Identify(id) != null) return null;
         string name = conflicting ? "" : product;

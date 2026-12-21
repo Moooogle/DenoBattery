@@ -2,7 +2,7 @@ namespace DenoBattery;
 
 enum DeviceKind { Mouse, Keyboard, Earbuds }
 
-enum Connection { Device, Receiver, Wired, Usb, BuiltIn, Dongle }
+enum Connection { Device, Receiver, Wired, Usb, BuiltIn, Dongle, Bluetooth }
 enum ReadingAge { Current, Recent, Historical }
 
 record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
@@ -11,7 +11,8 @@ record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
     public string Level(int value) => (Estimated ? "~" : "") + value + "%";
     public bool Live => Age != ReadingAge.Historical;
     public bool ConnectionOnly => Connection is Connection.Wired or Connection.Usb or Connection.BuiltIn;
-    public bool Online => Id.Length != 0 && (Kind == DeviceKind.Earbuds && Connection == Connection.Device ||
+    public bool Online => Id.Length != 0 && (Connection == Connection.Bluetooth && Age == ReadingAge.Current ||
+        Kind == DeviceKind.Earbuds && Connection == Connection.Device ||
         ConnectionOnly || Live && Percent.HasValue);
 }
 

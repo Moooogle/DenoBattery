@@ -35,7 +35,7 @@ sealed class BluetoothReadings
         int start = id.IndexOf('_') + 1;
         if (id.Length < start + 12 || (id.Length > start + 12 && id[start + 12] != '\\')) return null;
         string hex = id.Substring(start, 12);
-        return hex.All(Uri.IsHexDigit) ? "headset:" + hex.ToUpperInvariant() : null;
+        return hex.All(Uri.IsHexDigit) ? hex.ToUpperInvariant() : null;
     }
 
     public void Apply(List<BatteryDevice> devices)
@@ -46,10 +46,17 @@ sealed class BluetoothReadings
             if (item.Level == null) continue;
             if (item.Address != null)
             {
-                int i = devices.FindIndex(d => d.Kind == DeviceKind.Earbuds && d.Id == item.Address);
+                int i = devices.FindIndex(d => d.Kind == DeviceKind.Earbuds && d.Id == "headset:" + item.Address);
                 if (i >= 0)
                 {
                     devices[i] = devices[i] with { Percent = item.Level };
+                    continue;
+                }
+                int k = devices.FindIndex(d => d.Kind == DeviceKind.Keyboard &&
+                    d.Id == "bt-keyboard:" + item.Address);
+                if (k >= 0)
+                {
+                    devices[k] = devices[k] with { Percent = item.Level };
                     continue;
                 }
             }
@@ -61,7 +68,7 @@ sealed class BluetoothReadings
                 InputFunctions.Mouse => DeviceKind.Mouse,
                 InputFunctions.Keyboard => DeviceKind.Keyboard,
                 InputFunctions.Mouse | InputFunctions.Keyboard => InputIdentity.NamedKind(item.Name),
-                _ => null
+                _ => InputIdentity.WirelessKeyboard(item.Name) != null ? DeviceKind.Keyboard : null
             };
             if (kind.HasValue)
                 devices.Add(new(pair.Key, item.Name, kind.Value, item.Level));

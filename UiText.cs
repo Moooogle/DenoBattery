@@ -44,6 +44,7 @@ readonly record struct UiText(bool English)
     public string? ConnectionLabel(BatteryDevice d) => d.Connection switch
     {
         Connection.Dongle => English ? "Battery unsupported" : "暂不支持读取电量",
+        Connection.Bluetooth => English ? "Bluetooth connected" : "蓝牙已连接",
         Connection.Usb => English ? "USB connected" : "USB 已连接",
         Connection.BuiltIn => English ? "Built-in" : "内置",
         Connection.Wired => English ? "Wired" : "有线",

@@ -4,10 +4,19 @@
 
 ## 如何理解测试结果
 
-- 电乃的设备表包含 339 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的电量协议表包含 345 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 1.2.4 新增范围与限制
+
+- EPOS H3PRO Hybrid 有线（`1395:0101`）和无线（`1395:0303`）均检查 107 字节接口、目标地址和 CRC。无线先确认耳机在线，再查询电量。仅插接收器时不显示耳机。回放采用公开有线 40% 报文与按协议构造的无线回复。[有线报文](https://github.com/Sapd/HeadsetControl/pull/631/files) · [接收器协议](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/families/builtin/epos_h3pro_dongle.json)
+- 英菲克 IN9 升级版、泰坦精英 T1 Pro 等共用的 `249A:5C2F` 在匹配的 33 字节接口监听通知，必要时查询状态并校验在线位和校验和。95% 回放验证同系列协议，不能据此区分品牌。[IN9 接口](https://github.com/wushuai0802/myfinder-device-battery/issues/3434) · [状态报文](https://github.com/battery-hub/battery-hub/blob/b919f2fdca5d375067574776710ec71cf573e502/test/ajazz-aj179-v2.test.js)
+- 前行者 E7 PRO（`A8A5:2255`）按产品名与接口区分 64 和 65 字节协议。部分固件始终返回 100%，64 字节 E7 暂不显示这个值，真实满电时也可能缺少读数。73% 为模拟回复。[设备记录](https://github.com/wushuai0802/myfinder-device-battery/issues/1997) · [协议](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/64b34d0edbbde8bab4440e606ced49ee2c56f811/src/drivers/ajazz_aj139.rs) · [固定满电问题](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/mchose.py#L1803-L1813)
+- `248D:5B5F` 核对型号与序号后读取鼠标电量，`1D57:FA65` 只监听已知格式的报告。V9 系列 `3837:600A` 仅查询 FF90 接口。[SC580SE](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/aula_sc580se.py) · [FA6x](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/fa6x_passive.py) · [V9](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/mchose_headset.py)
+- 狼蛛 F99 同系列 `3554:FA09` 首次查询超时后尝试另一种请求。共享编号不足以确认 F99 的其他变体。小米 MK71 Pro 插线后尝试读取标准 HID 电量字段。宏碁 OKR232 同系列接收器匹配键盘接口时单独显示键盘状态，不套用鼠标电量。[F99 协议](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/64b34d0edbbde8bab4440e606ced49ee2c56f811/src/drivers/aula.rs) · [接收器记录](https://github.com/wushuai0802/myfinder-device-battery/issues/2696)
+- 漫步者 HECATE G2 的 `35BB:A209`、`35BB:A009` 接口仅显示接收器状态，不向音效接口发电量命令。蓝牙连接的 G2、F99、MK71 Pro 和 OKR232 在 Windows 提供对应电量时按设备地址匹配。[G2 记录](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/research/receiver-followup-2026-12-14.md)
 
 ## 1.2.3 新增范围与限制
 
