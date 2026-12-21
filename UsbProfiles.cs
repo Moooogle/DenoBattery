@@ -9,7 +9,7 @@ enum BatteryProtocol
     Centurion, Avnera, BlackShark, BlackSharkX, SharkPa, WlMouse, Finalmouse, Bragi, CorsairVoid,
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
-    LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65
+    LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -21,17 +21,20 @@ record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feat
 
 record UsbProfile(BatteryProtocol Protocol, string Model, DeviceKind Kind = DeviceKind.Mouse, bool Cable = false);
 record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listener = null, HidPort? ShortPort = null,
-    string? InputId = null)
+    string? InputId = null, bool StandardInput = false)
 {
     public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux or BatteryProtocol.Dareu
-        or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature || Listener != null;
+        or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature
+        or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired || Listener != null;
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
+        if (Code == "3554:FA09" && Profile.Protocol == BatteryProtocol.ByKeyboard && level == null)
+            return new(Port.Path, name, DeviceKind.Keyboard, null, Connection.Receiver, ShowReceiver:true);
         if (Profile.Protocol == BatteryProtocol.MchoseG87)
             return new(Port.Path, name, DeviceKind.Keyboard, level, level.HasValue ? Connection.Device : Connection.Usb);
         if (Profile.Protocol == BatteryProtocol.EposH3 && Profile.Cable)
@@ -104,14 +107,35 @@ static partial class UsbProfiles
         port.Duplex(64) && port.Feature == 0
             ? new(port.Path, "HECATE G2", DeviceKind.Earbuds, null, Connection.Dongle) : null;
 
+    // Both IDs have appeared on unrelated devices. Only classify a complete
+    // interface layout on one USB parent. This never selects a vendor query.
+    internal static BatteryDevice? SharedInput(string code, string id, HidPort[] ports)
+    {
+        if (code is not ("1915:1025" or "B6A4:4001")) return null;
+        if (ports.Any(p => p.Is(1,6) && InputIdentity.IsF99(p.Product)) &&
+            !ports.Any(p => p.Product.IndexOf("mouse",StringComparison.OrdinalIgnoreCase) >= 0))
+            return new(id, "AULA F99", DeviceKind.Keyboard, null, Connection.Usb);
+        bool One(int mi, int page, int usage, int input, int output = 0, int feature = 0) =>
+            ports.Count(p => p.Interface(mi) && p.Is(page,usage) && p.Input == input &&
+                p.Output == output && p.Feature == feature) == 1;
+        if (code == "1915:1025" && One(2,1,6,9,2) && One(3,1,2,6) &&
+            One(3,12,1,3) && One(3,1,128,2))
+            return new(id,"",DeviceKind.Keyboard,null,Connection.Dongle);
+        if (code == "B6A4:4001" && One(0,1,2,8) && One(1,1,6,9) &&
+            One(2,0xff00,1,17) && One(2,0xff01,1,0,0,41))
+            return new(id,"",DeviceKind.Mouse,null,Connection.Dongle);
+        return null;
+    }
+
     // The same ID is sold with mice alone. Require the keyboard-first layout and
     // a second keyboard report before showing a keyboard receiver, never a level.
     internal static bool HasKeyboardReceiver(HidPort[] ports) =>
-        ports.Any(p => p.Interface(0) && p.Is(1,6) && p.Input == 9 && p.Output == 2 &&
-            p.Product.Equals("2.4G Wireless Receiver", StringComparison.OrdinalIgnoreCase)) &&
+        !ports.Any(p => p.Product.IndexOf("mouse", StringComparison.OrdinalIgnoreCase) >= 0) &&
+        ports.Any(p => p.Product.Equals("2.4G Wireless Receiver", StringComparison.OrdinalIgnoreCase) ||
+            InputIdentity.WirelessKeyboard(p.Product) == "Acer OKR232") &&
+        ports.Any(p => p.Interface(0) && p.Is(1,6) && p.Input == 9 && p.Output == 2) &&
         ports.Any(p => p.Interface(1) && p.Is(1,6) && p.Input == 16) &&
-        ports.Any(p => p.Interface(2) && p.Is(1,2) && p.Input == 7) &&
-        ports.Any(p => p.Interface(2) && p.Is(0xffb5,1) && p.Duplex(8));
+        ports.Any(p => p.Interface(2) && p.Is(1,2) && p.Input == 7);
 
     public static string? HardwareId(string path)
     {
@@ -189,6 +213,8 @@ static partial class UsbProfiles
         Add(BatteryProtocol.A7, "38A6:0001", "AULA A7 Pro", DeviceKind.Earbuds);
 
         const DeviceKind kb = DeviceKind.Keyboard;
+        Add(BatteryProtocol.Mk71, "2717:50A8 2717:50A9", "Xiaomi MK71 Pro", kb);
+        Add(BatteryProtocol.AulaWired, "258A:010C+", "", kb);
         Add(BatteryProtocol.MchoseG87, "41E4:2201+", "MCHOSE G87", kb);
         Add(BatteryProtocol.MonsGeek, "3151:4011", "MonsGeek", kb);
         Add(BatteryProtocol.ByKeyboard, "3554:FA09 41E4:2001 3554:FA08 3554:FB40", "", kb);
@@ -216,6 +242,8 @@ static partial class UsbProfiles
             ports.Count(p => p.Is(0xffef,0) && p.Duplex(64) && p.Feature == 0) == 1;
         bool Accept(HidPort p) => profile.Protocol switch
         {
+            BatteryProtocol.Mk71 => p.Interface(2) && p.Page >= 0xff00 && p.Feature == 65,
+            BatteryProtocol.AulaWired => p.Is(0xff00,1) && p.Feature == 520,
             BatteryProtocol.EposH3 => p.Interface(3) && p.Is(0xffff,1) && p.Duplex(107) && p.Feature == 0,
             BatteryProtocol.Yjx => p.Interface(2) && p.Is(0xff01,0x10) && p.Feature == 0 &&
                 (p.Duplex(64) && p.Product.ToUpperInvariant() is "EWEADN E7 PRO" or "EWEADN E7" or "AJ139 V2 MC" ||
@@ -257,6 +285,8 @@ static partial class UsbProfiles
                 p.Is(0xff02, 2) && p.Duplex(20) && ports.Any(x => x.Is(0xff00, 1)),
             BatteryProtocol.ByKeyboard when code is "3554:FA08" or "3554:FB40" =>
                 (p.Is(0xff04, 2) || p.Is(0xff02, 2)) && p.Duplex(20),
+            BatteryProtocol.ByKeyboard when code == "3554:FA09" && InputIdentity.IsF99(p.Product) =>
+                p.Is(0xff02,2) && p.Duplex(20) && p.Feature == 0,
             BatteryProtocol.ByKeyboard => (p.Is(0xff04, 2) || p.Is(0xff02, 2)) &&
                 p.Duplex(20) && ports.Any(x => x.Is(0xff04, 2)),
             BatteryProtocol.Vgn => p.Is(0xff02, 2) && p.Duplex(20),
@@ -281,6 +311,8 @@ static partial class UsbProfiles
         }
         if (matches.Length != 1) return null;
         var port = matches[0];
+        if (code == "3554:FA09" && ports.Any(p => InputIdentity.IsF99(p.Product)))
+            profile = profile with { Model = "AULA F99" };
         if (profile.Protocol == BatteryProtocol.Nano8K) return new(code, profile, port, port);
         if (profile.Protocol == BatteryProtocol.Evision)
             profile = profile with { Model = EvisionName(port.Product) };

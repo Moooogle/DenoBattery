@@ -4,10 +4,18 @@
 
 ## 如何理解测试结果
 
-- 电乃的电量协议表包含 345 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的电量协议表包含 348 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 1.2.6 新增范围与限制
+
+- 漫步者 HECATE G2 无线版（`35BB:A209`）使用独立的低功耗蓝牙通道。请开启电脑蓝牙和耳机，并保留 2.4G 接收器。Windows 版仅在识别到一个匹配接收器时尝试发现设备，要求同一地址具有 EDIFIER BLE 名称及 F700 服务，存在多个候选时停止。仅订阅通知并查询电量，不改音效、不配对、不保存或上传地址。未开启蓝牙、系统拒绝访问或收不到广播时仅显示接收器。7.1 版（`35BB:A009`）不套用这条命令。已回放[公开的 61% 回复](https://github.com/leeytsang/Hecate-G2-Control/blob/18eeb2cf0c2b7674cbe756ab4618fe8461635b82/tests/PeripheralBattery.Core.Tests/EdifierBleProtocolTests.cs)，本轮未在 Windows 实机验证[蓝牙连接](https://github.com/leeytsang/Hecate-G2-Control/blob/18eeb2cf0c2b7674cbe756ab4618fe8461635b82/src/PeripheralBattery.Windows/Bluetooth/EdifierG2Client.cs)。
+- 小米 MK71 Pro（[硬件编号](https://letmedrive.cn/en/k/mk71-pro) `2717:50A8`、`2717:50A9`）优先读取标准电量字段。仅当同一设备有唯一的 MI_02 厂商接口及 65 字节 Feature 报告时，尝试 [Xiaomi G-HUB 同系列电量查询](https://github.com/fengliu19667/battery-viewer-rs/blob/main/src/xiaomi.rs)。命令依据同驱动的 X1 记录，键盘测试回复为模拟数据。未确认键盘固件是否响应，校验失败保留 USB 状态。泰坦精英 T1 Pro 的接收器路径见 1.2.4。
+- 狼蛛 F99 与 F99 Pro 的有线通道（`258A:010C`）先核实 [型号代码](https://github.com/BakulBd/OpenKey/blob/main/docs/MODEL_GUIDE.md)，再经唯一的 [520 字节 Feature 接口](https://github.com/xx12ek/aula-f99-pro-hub/blob/d66ece86fababbe2c8f5002503273a63b4892445/docs/PROTOCOL.md) 查询。实测协议来自 Pro，电乃用模拟回复回放两个型号。无线通道（`3554:FA09`）明确报出 F99 名称时允许单独匹配 FF02 集合。另按公开的 [1915 键盘接口](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/1821) 和 [B6A4 鼠标接口](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/1232) 分别识别接收器，不据此推断它们是 F99，也不在这些编号上发送 F99 查询。
+- 宏碁 OKR232 同系列的 `32C2:0018` 允许从同一 USB 父设备的其他接口核对接收器名称。区分[套装接收器](https://github.com/wushuai0802/myfinder-device-battery/issues/2696)和[鼠标单品](https://github.com/wushuai0802/myfinder-device-battery/issues/3268)。仅显示确认过的键盘接收器状态，鼠标百分比不用于键盘。
+- 标准 HID 补充了消费控制和电源集合。优先选择唯一有效的 Feature 字段。没有可用 Feature 时，可在明确声明标准电量字段的非键鼠输入集合中用 [HidD_GetInputReport](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/hidsdi/nf-hidsdi-hidd_getinputreport) 读取一次状态。不会打开键盘按键或鼠标移动的数据流。
 
 ## 1.2.5 新增范围与限制
 

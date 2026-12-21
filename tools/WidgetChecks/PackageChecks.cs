@@ -19,6 +19,10 @@ static class PackageChecks
                 var reference = meta.GetAssemblyReference(handle);
                 var dependency = meta.GetString(reference.Name);
                 Console.WriteLine($"{name} -> {dependency} {reference.Version}");
+                // These are operating system WinRT contracts, not distributable DLLs.
+                if (name == "DenoBattery" && (reference.Flags & AssemblyFlags.WindowsRuntime) != 0 &&
+                    dependency is "Windows.Foundation.FoundationContract" or "Windows.Foundation.UniversalApiContract")
+                    continue;
                 if (binaries.TryGetValue(dependency, out var dll))
                 {
                     if (AssemblyName.GetAssemblyName(dll).Version != reference.Version)

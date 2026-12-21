@@ -2,6 +2,43 @@ namespace DenoBattery;
 
 static partial class UsbQueries
 {
+    // Xiaomi G-HUB battery status, feature 0. The device, not the USB
+    // product string, must confirm the transport index and the checksum.
+    static async Task<BatteryDevice[]> Mk71(UsbTarget d, Exchange send)
+    {
+        byte first = d.Code == "2717:50A9" ? (byte)2 : (byte)0;
+        foreach (byte index in new[] { first, (byte)(first ^ 2) })
+        {
+            var request = Frame(65,0,2,8,0x81,0,index);
+            request[63] = (byte)Sum(request,63);
+            var reply = await send(request,b => b.Length == 65 && b[0] == 0 &&
+                b[2] == 8 && b[3] == 0x81 && b[5] == index && b[6] == 0 &&
+                b[63] == Sum(b,63) && b[64] == 0 &&
+                (b[1] == 1 && b[4] == 1 && b[7] <= 100 || b[1] == 3 && b[4] == 0),350);
+            if (reply == null) return [];
+            if (reply[1] == 1)
+                return [new(d.Port.Path, d.Profile.Model, DeviceKind.Keyboard, reply[7])];
+            // Only a valid "wrong mode" reply permits the alternate index.
+        }
+        return [];
+    }
+
+    static async Task<BatteryDevice[]> AulaWired(UsbTarget d, Exchange send)
+    {
+        // 258A:010C is shared. Feature 06 identity must contain a known
+        // six-byte model code before requesting power. Never write settings.
+        var info = await send(Frame(520,6,0x82,1,0,1,0,6), b => b.Length == 520 &&
+            Starts(b,6,0x82) && b[5] == 0 && b[6] == 6 && b[7] == 0 &&
+            b[8] == 3 && b[9] == 0 && b[10] == 0 && b[11] == 0 &&
+            (b[12] == 0 && b[13] == 0xa4 || b[12] == 1 && b[13] == 0x58),500);
+        if (info == null) return [];
+        string name = info[13] == 0xa4 ? "AULA F99" : "AULA F99 Pro";
+        var power = await send(Frame(520,6,0x87,2,0,1,0,2),b => b.Length == 520 &&
+            Starts(b,6,0x87) && b[5] == 0 && b[6] == 2 && b[7] == 0 && b[8] <= 100 &&
+            b[9] is 1 or 0x10 or 0x11,500);
+        return [new(d.Port.Path,name,DeviceKind.Keyboard,power?[8],power == null ? Connection.Usb : Connection.Device)];
+    }
+
     static async Task<BatteryDevice> XcFeature(UsbTarget target, Exchange send)
     {
         byte seq = NextId();

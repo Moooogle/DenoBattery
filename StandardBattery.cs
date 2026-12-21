@@ -6,7 +6,7 @@ namespace DenoBattery;
 static partial class DeviceReader
 {
     // HIDP_VALUE_CAPS in hidpi.h. Reject ranges and arrays: only a single scalar
-    // Feature is safe to interpret without knowing the vendor's layout.
+    // battery value is safe to interpret without knowing the vendor's layout.
     [StructLayout(LayoutKind.Explicit, Size = 72)]
     internal struct BatteryCaps
     {
@@ -30,17 +30,17 @@ static partial class DeviceReader
     }
 
     internal static bool StandardCollection(int page, int usage, DeviceKind kind) =>
-        kind is DeviceKind.Keyboard or DeviceKind.Mouse &&
-        (page == 1 && usage == (kind == DeviceKind.Mouse ? 2 : 6) || page >= 0xff00);
+        page >= 0xff00 || page == 12 && usage == 1 || page == 6 && usage == 0x20 || page == 0x85 ||
+        page == 1 && (kind == DeviceKind.Keyboard && usage == 6 || kind == DeviceKind.Mouse && usage == 2);
 
-    const int FeatureReport = 2;
+    internal const int InputReport = 0, FeatureReport = 2;
     const int HidSuccess = 0x110000;
-    static bool BatteryField(nint data, out BatteryCaps value)
+    static bool BatteryField(nint data, int type, out BatteryCaps value)
     {
         bool Find(ushort page, ushort usage, out BatteryCaps item)
         {
             ushort count = 1;
-            return HidP_GetSpecificValueCaps(FeatureReport, page, 0, usage, out item, ref count, data) == HidSuccess &&
+            return HidP_GetSpecificValueCaps(type, page, 0, usage, out item, ref count, data) == HidSuccess &&
                 count == 1 && item.Page == page && item.Usage == usage && item.Valid;
         }
         bool strength = Find(6, 0x20, out value);
@@ -49,11 +49,32 @@ static partial class DeviceReader
         return strength != charge;
     }
 
-    static bool HasBattery(SafeFileHandle handle)
+    static int? BatterySource(SafeFileHandle handle, HidPort port)
     {
-        if (!HidD_GetPreparsedData(handle, out var data)) return false;
-        try { return BatteryField(data, out _); }
+        if (!HidD_GetPreparsedData(handle, out var data)) return null;
+        try
+        {
+            if (port.Feature is >= 2 and <= 256 && BatteryField(data, FeatureReport, out _)) return FeatureReport;
+            // Only request a discrete battery snapshot. Never open a keyboard
+            // or mouse input stream, or interpret generic key/button reports.
+            if (port.Page != 1 && port.Input is >= 2 and <= 256 && BatteryField(data, InputReport, out _))
+                return InputReport;
+            return null;
+        }
         finally { HidD_FreePreparsedData(data); }
+    }
+
+    internal static UsbTarget? StandardTarget(string code, BatteryDevice input,
+        IEnumerable<(HidPort Port, int Type)> sources)
+    {
+        var valid = sources.Where(x => StandardCollection(x.Port.Page,x.Port.Usage,input.Kind) &&
+            (x.Type == FeatureReport && x.Port.Feature is >= 2 and <= 256 ||
+             x.Type == InputReport && x.Port.Page != 1 && x.Port.Input is >= 2 and <= 256)).ToArray();
+        var features = valid.Where(x => x.Type == FeatureReport).ToArray();
+        var best = features.Length > 0 ? features : valid;
+        if (best.Length != 1) return null;
+        return new(code, new(BatteryProtocol.StandardHid, input.Name, input.Kind), best[0].Port,
+            InputId: input.Id, StandardInput: best[0].Type == InputReport);
     }
 
     // This path never opens an output stream and never calls HidD_SetFeature.
@@ -63,18 +84,25 @@ static partial class DeviceReader
         if (handle.IsInvalid || !HidD_GetPreparsedData(handle, out var data)) return [];
         try
         {
+            int type = target.StandardInput ? InputReport : FeatureReport;
             if (target.InputId == null || HidP_GetCaps(data, out var caps) != HidSuccess ||
-                caps.FeatureLength != target.Port.Feature || caps.FeatureLength is < 2 or > 256 ||
-                !target.Port.Is(caps.UsagePage, caps.Usage) || !BatteryField(data, out var field)) return [];
-            var report = new byte[caps.FeatureLength];
+                caps.InputLength != target.Port.Input || caps.FeatureLength != target.Port.Feature ||
+                !target.Port.Is(caps.UsagePage, caps.Usage) || !BatteryField(data, type, out var field)) return [];
+            int length = target.StandardInput ? caps.InputLength : caps.FeatureLength;
+            if (length is < 2 or > 256 || target.StandardInput && caps.UsagePage == 1) return [];
+            var report = new byte[length];
             report[0] = field.Report;
-            if (!HidD_GetFeature(handle, report, report.Length) || report[0] != field.Report ||
-                HidP_GetUsageValue(FeatureReport, field.Page, field.Link, field.Usage, out uint value,
+            bool read = target.StandardInput ? HidD_GetInputReport(handle, report, length) : HidD_GetFeature(handle, report, length);
+            if (!read || report[0] != field.Report ||
+                HidP_GetUsageValue(type, field.Page, field.Link, field.Usage, out uint value,
                     data, report, (uint)report.Length) != HidSuccess || field.Percent(value) is not int level) return [];
             return [new(target.InputId, target.Profile.Model, target.Profile.Kind, level, Estimated: field.Max != 100)];
         }
         finally { HidD_FreePreparsedData(data); }
     }
+
+    [DllImport("hid.dll", ExactSpelling = true)] [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool HidD_GetInputReport(SafeFileHandle handle, [In, Out] byte[] buffer, int size);
 
     [DllImport("hid.dll", ExactSpelling = true)]
     static extern int HidP_GetSpecificValueCaps(int type, ushort page, ushort link, ushort usage,

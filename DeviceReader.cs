@@ -36,7 +36,9 @@ static partial class DeviceReader
             return devices.ToArray();
 
         var ports = new List<(string Code, string Parent, HidPort Port)>();
-        var candidates = devices.Where(d => d.Connection is Connection.Usb or Connection.Wired)
+        var standard = new List<(string Code, string Parent, HidPort Port, int Type)>();
+        var sharedPorts = new List<(string Code, string Parent, HidPort Port)>();
+        var candidates = devices.Where(d => d.Connection is Connection.Usb or Connection.Wired || d.Name == "AULA F99")
             .ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
         var inputIds = new HashSet<string?>(candidates.Keys.Select(UsbProfiles.HardwareId));
         foreach (string path in new string(paths).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries))
@@ -54,52 +56,64 @@ static partial class DeviceReader
             diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
                 $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
                 (code == null ? "  无电量协议 / no battery profile" : ""));
-            if (g2)
-            {
-                // Detection only. The G2 audio controls do not implement the GX03 battery command.
-                var audio = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength);
-                if (UsbProfiles.G2Receiver(id,audio) is { } receiver) devices.Add(receiver);
-                continue;
-            }
-            if (code == null && (!inputIds.Contains(id) || caps.FeatureLength is < 2 or > 256)) continue;
+            bool shared = id is "1915:1025" or "B6A4:4001";
+            if (code == null && !g2 && !shared && !inputIds.Contains(id)) continue;
             string? parent = UsbParent(path);
             if (code == null)
             {
-                if (parent == null || !candidates.TryGetValue("usb:" + parent, out var input) ||
-                    !StandardCollection(caps.UsagePage, caps.Usage, input.Kind) || !HasBattery(inspect)) continue;
-                ports.Add((id, parent, new(path, caps.UsagePage, caps.Usage, caps.InputLength,
-                    caps.OutputLength, caps.FeatureLength, input.Name)));
+                var port = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength);
+                if (g2 && UsbProfiles.G2Receiver(id,port) is { } receiver)
+                {
+                    devices.Add(receiver);
+                    if (parent != null) candidates["usb:" + parent] = receiver;
+                }
+                if (parent == null) continue;
+                if (shared) sharedPorts.Add((id,parent,port with { Product = ProductName(inspect) }));
+                if (BatterySource(inspect,port) is int type) standard.Add((id,parent,port,type));
                 continue;
             }
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
             if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"
+                or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018"
                 or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"))
             {
                 diagnostic($"{id}  接口不匹配或不唯一 / skipped");
                 continue;
             }
-            byte[] name = new byte[256];
-            string model = HidD_GetProductString(inspect, name, name.Length)
-                ? System.Text.Encoding.Unicode.GetString(name).TrimEnd('\0').Trim() : "";
-            ports.Add((code, parent ?? path, new(path, caps.UsagePage, caps.Usage, caps.InputLength,
-                caps.OutputLength, caps.FeatureLength, model)));
+            string model = ProductName(inspect);
+            var collection = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength,model);
+            if ((code is "2717:50A8" or "2717:50A9" or "258A:010C") && BatterySource(inspect,collection) is int source)
+                standard.Add((code,parent!,collection,source));
+            ports.Add((code, parent ?? path, collection));
         }
 
         var targets = new List<UsbTarget>();
+        foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
+        {
+            string id = "usb:" + group.Key;
+            if (devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
+            var device = UsbProfiles.SharedInput(group.First().Code, id, group.Select(x => x.Port).ToArray());
+            if (device == null) continue;
+            devices.Add(device);
+            candidates[id] = device;
+        }
+        foreach (var group in standard.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
+            if (candidates.TryGetValue("usb:" + group.Key, out var input) &&
+                StandardTarget(group.First().Code,input,group.Select(x => (x.Port,x.Type))) is { } target)
+                targets.Add(target);
         foreach (var group in ports.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
-            if (candidates.TryGetValue("usb:" + group.Key, out var input) && UsbProfiles.Identify(group.Key) == null)
-            {
-                if (group.Count() == 1)
-                    targets.Add(new(group.First().Code, new(BatteryProtocol.StandardHid, input.Name, input.Kind),
-                        group.First().Port, InputId: input.Id));
-                continue;
-            }
             var collections = group.Select(x => x.Port).ToArray();
+            if (targets.Any(t => t.Profile.Protocol == BatteryProtocol.StandardHid &&
+                string.Equals(t.InputId,"usb:" + group.Key,StringComparison.OrdinalIgnoreCase))) continue;
             var target = UsbProfiles.Match(group.First().Code, collections);
             if (group.First().Code == "32C2:0018" && UsbProfiles.HasKeyboardReceiver(collections))
-                devices.Add(new("keyboard:" + group.Key, "", DeviceKind.Keyboard, null, Connection.Dongle));
+            {
+                string name = collections.Any(p => InputIdentity.WirelessKeyboard(p.Product) == "Acer OKR232")
+                    ? "Acer OKR232" : "";
+                devices.Add(new("keyboard:" + group.Key, name, DeviceKind.Keyboard, null, Connection.Dongle));
+            }
             if (target == null)
             {
                 var detected = UsbProfiles.KeyboardReceiver(group.First().Code, collections) ??
@@ -108,7 +122,7 @@ static partial class DeviceReader
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
                 continue;
             }
-            if (target.Profile.Protocol == BatteryProtocol.LeobogGm3)
+            if (target.Profile.Protocol is BatteryProtocol.LeobogGm3 or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired)
                 target = target with { InputId = "usb:" + group.Key };
             else
                 RemoveInputFallback(devices, group.Key);
@@ -126,7 +140,15 @@ static partial class DeviceReader
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
         }
+        if (!usbOnly) G2Battery.Refresh(devices,diagnostic);
         return devices.ToArray();
+    }
+
+    static string ProductName(SafeFileHandle handle)
+    {
+        byte[] bytes = new byte[256];
+        return HidD_GetProductString(handle, bytes, bytes.Length)
+            ? System.Text.Encoding.Unicode.GetString(bytes).TrimEnd('\0').Trim() : "";
     }
 
     internal static void RemoveInputFallback(List<BatteryDevice> devices, string parent) =>

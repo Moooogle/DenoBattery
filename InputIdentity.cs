@@ -50,8 +50,10 @@ static class InputIdentity
     public static bool IsWiredFs68(string product) => NormalizeProduct(product) is
         "flydigi fs68" or "flydigi fs68 gaming keyboard" or "flydigi fs68 multi-hall gaming keyboard";
 
-    public static bool IsF99(string product) => NormalizeProduct(product).Replace('-', ' ') is
-        "aula f99" or "aula f99 3.0" or "aula f99 5.0" or "aula f99 bt3.0" or "aula f99 bt5.0";
+    public static bool IsF99(string product) => NormalizeProduct(product.Replace('-', ' ')) is
+        "aula f99" or "aula f99 3.0" or "aula f99 5.0" or "aula f99 bt3.0" or "aula f99 bt5.0"
+        or "aula f99 2.4g" or "aula f99 dongle" or "aula f99 2.4g dongle" or "aula f99 keyboard"
+        or "aula f99 2.4g wireless receiver" or "aula f99 2.4g receiver";
 
     public static string? WirelessKeyboard(string product) => IsF99(product) ? "AULA F99" :
         NormalizeProduct(product) switch
@@ -61,8 +63,9 @@ static class InputIdentity
             _ => null
         };
 
-    public static bool IsG2(string product) => NormalizeProduct(product).Replace(" ", "") is
-        "hecateg2无线版" or "hecateg2wireless7.1" or "hecateg2wireless" or "hecateg2无线7.1";
+    public static bool IsG2(string product) => NormalizeProduct(product.Replace('-', ' ')).Replace(" ", "") is
+        "hecateg2" or "edifierhecateg2" or "hecateg2无线版" or "hecateg2wireless7.1" or
+        "hecateg2wireless" or "hecateg2无线7.1" or "hecateg2专业版" or "hecateg2pro";
 
     // Product strings may omit both the vendor and the device class.
     public static string? KnownModel(string product) => NormalizeProduct(product) switch
@@ -126,7 +129,7 @@ sealed class PhysicalInput(string id)
     {
         if (value.Length == 0) return;
         if (InputIdentity.Model(value).Length > 0) rank += 2;
-        if (InputIdentity.KnownModel(value) != null) rank += 2;
+        if (InputIdentity.KnownModel(value) != null || InputIdentity.IsF99(value)) rank += 2;
         if (rank > priority)
         {
             product = value;
@@ -156,25 +159,31 @@ sealed class PhysicalInput(string id)
             return new("usb:" + id, "MCHOSE G87", DeviceKind.Keyboard, null, Connection.Usb);
         // A composite mouse can survive enumeration even when the vendor
         // collection is busy or absent. Its VID/PID doesn't tell us the model.
-        if ((code is "249A:5C2F" or "248D:5B5F" or "1D57:FA65") &&
+        if ((code is "249A:5C2F" or "248D:5B5F" or "1D57:FA65" or "32C2:0018") &&
             Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
             return new("usb:" + id, "", DeviceKind.Mouse, null, Connection.Dongle);
         if (keyboard && !internalPort && !Functions.HasFlag(InputFunctions.Other))
         {
-            if (code == "2717:50A9")
+            if (code is "2717:50A9" or "2717:50A8")
                 return new("usb:" + id, "Xiaomi MK71 Pro", DeviceKind.Keyboard, null, Connection.Usb);
             if (code == "2E3C:C365")
                 return new("usb:" + id, "WIN 60 HE", DeviceKind.Keyboard, null, Connection.Wired);
             if (code == "4C4A:9002")
                 return new("usb:" + id, "", DeviceKind.Keyboard, null, Connection.Dongle);
-            if (!conflicting && InputIdentity.IsF99(product) && UsbProfiles.Identify(id) == null)
-                return new("usb:" + id, "AULA F99", DeviceKind.Keyboard, null, Connection.Usb);
+            if (!conflicting && InputIdentity.IsF99(product) && (UsbProfiles.Identify(id) == null || code is "3554:FA09" or "258A:010C"))
+                return new("usb:" + id, "AULA F99", DeviceKind.Keyboard, null,
+                    code == "3554:FA09" || product.IndexOf("2.4G", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    product.IndexOf("dongle", StringComparison.OrdinalIgnoreCase) >= 0 ? Connection.Dongle : Connection.Usb);
+            if (code == "B6A4:4001" && mouse && !conflicting &&
+                product.ToUpperInvariant() is "LB-M8" or "2.4G GAMING MOUSE")
+                return new("usb:" + id, product.ToUpperInvariant() == "LB-M8" ? "LB-M8" : "",
+                    DeviceKind.Mouse, null, Connection.Dongle);
         }
         if (code == "A8A5:2255" && mouse && !internalPort && !Functions.HasFlag(InputFunctions.Other))
             return new("usb:" + id, !conflicting && (product.ToUpperInvariant() is "EWEADN E7 PRO" or "EWEADN E7") ? product : "",
                 DeviceKind.Mouse, null, Connection.Dongle);
         // 0138 is shared with unrelated products. Preserve normal input discovery until a match.
-        if (code != "258A:0138" && UsbProfiles.Identify(id) != null) return null;
+        if (code is not ("258A:0138" or "258A:010C") && UsbProfiles.Identify(id) != null) return null;
         string name = conflicting ? "" : product;
         string text = name.ToLowerInvariant();
         bool Has(params string[] words) => words.Any(text.Contains);

@@ -14,7 +14,8 @@ static partial class DeviceReader
     {
         // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
-            target.Code == "3554:FA09" ? 25_000 :
+            target.Code == "3554:FA09" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired ||
+            target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
         lock (SlowPolls)
@@ -35,7 +36,7 @@ static partial class DeviceReader
     {
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
         BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
-            or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni
+            or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
             ? [] : [target.Reading(null)];
         string path = target.Port.Path;
         lock (Busy)
@@ -110,7 +111,8 @@ static partial class DeviceReader
                         or BatteryProtocol.WlMouse or BatteryProtocol.Avnera or BatteryProtocol.Stinger
                         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
                         or BatteryProtocol.Dareu or BatteryProtocol.Nano8K or BatteryProtocol.LeobogGm3
-                        or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature ? 0u : 0xc0000000u;
+                        or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature or BatteryProtocol.AulaWired
+                        or BatteryProtocol.Mk71 ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) throw new IOException();
                     if (device.Listener == null) return;
@@ -139,6 +141,7 @@ static partial class DeviceReader
         {
             if (feature != null)
             {
+                if (target.Profile.Protocol == BatteryProtocol.AulaWired) await Task.Delay(15);
                 if (request == null || !HidD_SetFeature(feature, request, request.Length)) return null;
                 if (stream == null)
                 {
@@ -151,6 +154,8 @@ static partial class DeviceReader
                             BatteryProtocol.WlMouse or BatteryProtocol.Avnera => 100,
                             BatteryProtocol.Stinger => 50,
                             BatteryProtocol.MchoseG87 => 25,
+                            BatteryProtocol.AulaWired => 30,
+                            BatteryProtocol.Mk71 => 4,
                             BatteryProtocol.XcFeature => 20,
                             BatteryProtocol.LeobogGm3 => 30,
                             BatteryProtocol.Eweadn => 200,

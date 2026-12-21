@@ -28,8 +28,8 @@ sealed class FeedbackReport
         "输入 / Input (?:" + Code + "|ACPI)  " + Function + "(?:, " + Function + "){0,2} -> " +
         "(?:(?:Mouse|Keyboard) / (?:Wired|Usb|BuiltIn|Dongle)|另查协议 / protocol|跳过 / skipped)|" +
         Code + "  (?:" + Code + "  [0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(?:  无电量协议 / no battery profile)?|无法读取接口信息 / unavailable|" +
-        "接口不匹配或不唯一 / skipped|(?:" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
-        ")  (?:无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + @"){0,5})))\z");
+        "接口不匹配或不唯一 / skipped|(?:G2Ble|" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
+        ")  (?:读取中 / pending|无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + @"){0,5})))\z");
 
     private static string WindowsVersion()
     {
@@ -57,7 +57,11 @@ sealed class FeedbackReport
         ("291D:385D", _) => UsbProfiles.MchoseHeadset(name),
         ("320F:5088", "ATK V75K" or "V75K") => "ATK V75K",
         ("320F:5088", "RAINY 75") => "Rainy 75",
-        ("2717:50A9", "XIAOMI MK71 PRO") => "Xiaomi MK71 Pro",
+        ("2717:50A9" or "2717:50A8", "XIAOMI MK71 PRO") => "Xiaomi MK71 Pro",
+        ("32C2:0018", "ACER OKR232") => "Acer OKR232",
+        ("1915:1025" or "B6A4:4001" or "3554:FA09" or "258A:010C", "AULA F99") => "AULA F99",
+        ("B6A4:4001", "LB-M8") => "LB-M8",
+        ("258A:010C", "AULA F99 PRO") => "AULA F99 Pro",
         ("1395:0303" or "1395:0101", "EPOS H3PRO HYBRID") => "EPOS H3PRO Hybrid",
         ("35BB:A209" or "35BB:A009", "HECATE G2") => "HECATE G2",
         _ => null

@@ -13,6 +13,8 @@ static partial class UsbQueries
     {
         switch (d.Profile.Protocol)
         {
+            case BatteryProtocol.AulaWired: return await AulaWired(d,send);
+            case BatteryProtocol.Mk71: return await Mk71(d,send);
             case BatteryProtocol.EposH3: return [await EposBattery(d,send)];
             case BatteryProtocol.XcFeature: return [await XcFeature(d,send)];
             case BatteryProtocol.LeobogGm3: return await LeobogGm3(d, send);

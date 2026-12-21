@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.2.5</Version>
+    <Version>1.2.6</Version>
     <ApplicationIcon>assets/deno-v2.ico</ApplicationIcon>
     <TargetFrameworks>net48;net10.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
@@ -24,6 +24,9 @@
     <Reference Include="System.IO.Compression" />
     <Compile Remove="IconPreview.cs;TrayGlyph.cs;StartupTip.cs" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all" />
+    <Reference Include="$(PkgMicrosoft_Windows_SDK_Contracts)/ref/netstandard2.0/Windows.Foundation.FoundationContract.winmd" Private="false" />
+    <Reference Include="$(PkgMicrosoft_Windows_SDK_Contracts)/ref/netstandard2.0/Windows.Foundation.UniversalApiContract.winmd" Private="false" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="2.88.9" GeneratePathProperty="true" />
     <Content Include="$(PkgSkiaSharp_NativeAssets_Win32)/runtimes/win-x64/native/libSkiaSharp.dll"
              Link="libSkiaSharp.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
