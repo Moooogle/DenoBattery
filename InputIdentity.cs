@@ -139,6 +139,9 @@ sealed class PhysicalInput(string id)
         // G87 exposes an auxiliary mouse collection even when connected by cable.
         if (code == "41E4:2201" && keyboard)
             return new("usb:" + id, "MCHOSE G87", DeviceKind.Keyboard, null, Connection.Usb);
+        // IN9 and T1 Pro share an XCTECH dongle. Its presence cannot establish charge or a model.
+        if (code == "249A:5C2F" && Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
+            return new("usb:" + id, "", DeviceKind.Mouse, null, Connection.Dongle);
         // 0138 is shared with unrelated products. Preserve normal input discovery until a match.
         if (code != "258A:0138" && UsbProfiles.Identify(id) != null) return null;
         string name = conflicting ? "" : product;

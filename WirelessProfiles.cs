@@ -89,7 +89,7 @@ static partial class UsbProfiles
         Mouse(BatteryProtocol.Nano8K, "373B:1178", "ATK 8K Nano");
         Mouse(BatteryProtocol.Msi, "0DB0:9E22", "MSI VERSA 300 ELITE WIRELESS");
         Mouse(BatteryProtocol.Msi, "0DB0:0D3C 0DB0:0D3B+", "MSI Clutch GM31 Lightweight Wireless");
-        Mouse(BatteryProtocol.Raigor, "1EA7:0066 1EA7:0064 32C2:0064 32C2:0066", "");
+        Mouse(BatteryProtocol.Hs6209, "1EA7:0066 1EA7:0064 32C2:0018 32C2:0064 32C2:0066", "");
         Mouse(BatteryProtocol.Sprime, "1915:AC1C 1915:AD8C 1915:AC11+ 1915:AC12+ 1915:AC13+", "Sprime PM1");
         Mouse(BatteryProtocol.Sprime, "1915:AE1C 1915:AE11+", "Ninjutso Sora V2");
         Mouse(BatteryProtocol.Ninjutso, "093A:EB01 093A:E020+", "Ninjutso Ten / Air");
@@ -105,9 +105,10 @@ static partial class UsbProfiles
 
     static string EvisionName(string product)
     {
-        const string suffix = " 2.4G Dongle";
-        return product.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
-            ? product.Substring(0, product.Length - suffix.Length) : product;
+        foreach (var suffix in new[] { " 2.4G Dongle", " Dongle" })
+            if (product.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return product.Substring(0, product.Length - suffix.Length);
+        return product;
     }
 
     static bool AcceptWireless(string code, BatteryProtocol protocol, HidPort p)
@@ -143,7 +144,7 @@ static partial class UsbProfiles
             BatteryProtocol.Nano8K => p.Is(0xff10,1) && p.Feature is >= 9 and <= 65 && p.Input is >= 11 and <= 65,
             BatteryProtocol.Msi => p.Interface(1) && p.Duplex(65) &&
                 (code == "0DB0:9E22" ? p.Is(0xff0d,0xb0) : p.Is(0xff00,1)),
-            BatteryProtocol.Raigor => p.Is(0xffb5,1) && p.Duplex(8),
+            BatteryProtocol.Hs6209 => p.Is(0xffb5,1) && p.Duplex(8) && p.Feature == 0,
             BatteryProtocol.Sprime => p.Is(0xffa0,1) && p.Feature == 32,
             BatteryProtocol.Ninjutso => p.Is(0xff01,1) && p.Feature == 16,
             BatteryProtocol.Delux => p.Is(0xff00,1) && p.Feature == 33,
@@ -158,7 +159,10 @@ static partial class UsbProfiles
             {
                 "373B:1012" => p.Duplex(64) && p.Product == "ATK Z87 Dongle",
                 "373B:305F" => p.Duplex(64) && p.Product == "ATK V100 2.4G Dongle",
-                _ => p.Duplex(32) && EvisionName(p.Product).ToUpperInvariant() is "ATK V75X" or "VGN S99"
+                "320F:5088" when p.Duplex(64) && p.Feature == 0 &&
+                    EvisionName(p.Product).ToUpperInvariant() is "ATK V75K" or "V75K" => true,
+                _ => (p.Duplex(32) || code == "320F:5088" && p.Duplex(64) && p.Feature == 0)
+                    && EvisionName(p.Product).ToUpperInvariant() is "ATK V75X" or "VGN S99"
                     or "VGN V98PRO V2" or "VGN V98 PRO" or "VGN V98PRO" or "VGN N75 PRO" or "VGN VXE75 V2"
                     or "VGN VXE75" or "VXE V87" or "VXE V87 RGB" or "WIRELESS GAMING KEYBOARD" or "RAINY 75"
             },

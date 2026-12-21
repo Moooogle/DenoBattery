@@ -69,6 +69,13 @@ static partial class UsbChecks
         var rapoo = Target("24AE:1417", Port(0xff00,2,19));
         check(Replay(rapoo,(null,Hex("07 20 03 20 03 20 03 01 19 00 04 84 00 17 46 00 02 03 BC"))) == 25,
             "雷柏被动接收 25%，不发命令");
+        var vt3s = Target("24AE:1464", Port(0xff00,14,33), Port(0xff00,2,19));
+        check(vt3s.Passive && vt3s.Reading(null).Name == "Rapoo VT3S V2" &&
+            Replay(vt3s,(null,Packet(19,7,32,3,32,3,32,3,1,96))) == 96 &&
+            Replay(vt3s,(null,Packet(19,7,32,3,32,3,32,3,1,101))) == null &&
+            UsbProfiles.Match(vt3s.Code,[Port(0xff00,14,19)]) == null &&
+            UsbProfiles.Match(vt3s.Code,[Port(0xff00,2,16)]) == null,
+            "VT3S V2 只监听 FF00:0002 的 19 字节状态报告，模拟 96%");
         var solakaka = Target("04F3:026F", Port(10,0,32));
         check(Replay(solakaka,(null,Packet(32,4,1,0,0,61))) == 61 &&
             Replay(solakaka,(null,Packet(32,4,0,0,0,61))) == null, "Solakaka 区分在线和断连");

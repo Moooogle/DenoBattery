@@ -8,7 +8,7 @@ enum BatteryProtocol
     Vgn, MonsGeek, Haste, Haste2, V9, A7, NearLink, L7Mix, Eweadn, K7, MHub, G3, HidPlus, Razer,
     Centurion, Avnera, BlackShark, BlackSharkX, SharkPa, WlMouse, Finalmouse, Bragi, CorsairVoid,
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
-    Msi, Raigor, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
+    Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87
 }
 
@@ -37,8 +37,10 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
         if (name.Length == 0 && Port.Product.IndexOf("dongle", StringComparison.OrdinalIgnoreCase) < 0 &&
             Port.Product.IndexOf("receiver", StringComparison.OrdinalIgnoreCase) < 0)
             name = InputIdentity.Model(Port.Product);
-        // A dedicated Razer receiver identifies the model even when the mouse sleeps.
-        return new(Port.Path, level.HasValue || Profile.Protocol is BatteryProtocol.Razer or BatteryProtocol.LeobogGm3 ? name : "",
+        // Older releases cached a link flag under the bare HS6209 interface path.
+        var id = Profile.Protocol == BatteryProtocol.Hs6209 ? Port.Path + ":status01" : Port.Path;
+        return new(id, level.HasValue || Profile.Protocol is BatteryProtocol.Razer or BatteryProtocol.LeobogGm3
+            or BatteryProtocol.Evision or BatteryProtocol.Rapoo ? name : "",
             Profile.Kind, level, Connection.Receiver);
     }
 }
@@ -109,6 +111,7 @@ static partial class UsbProfiles
         Add(BatteryProtocol.Areson, "260D:1074 260D:1090+", "DAREU EM901X");
         Add(BatteryProtocol.Rapoo, "24AE:1417 24AE:4617+", "Rapoo VT3 Max");
         Add(BatteryProtocol.Rapoo, "24AE:1414 24AE:4614+", "Rapoo VT9");
+        Add(BatteryProtocol.Rapoo, "24AE:1464", "Rapoo VT3S V2");
         Add(BatteryProtocol.Solakaka, "04F3:026F 04F3:026E+", "Solakaka SM809 Pro");
         Add(BatteryProtocol.Haste, "03F0:028E 03F0:048E+", "HyperX Pulsefire Haste");
         Add(BatteryProtocol.Haste2, "03F0:0AB5", "HyperX Haste 2 Core");
@@ -145,12 +148,19 @@ static partial class UsbProfiles
     {
         if (!Profiles.TryGetValue(code, out var profile)) return null;
         if (profile.Protocol == BatteryProtocol.RogOmni) return OmniTarget.Match(code, profile, ports);
+        // When the product string is unavailable, require both companion
+        // collections on the same physical keyboard. Leave the model unnamed.
+        bool unnamedKeyboard = code == "320F:5088" &&
+            ports.Count(p => p.Is(1,6) && p.Input == 9 && p.Output == 2 && p.Feature == 65) == 1 &&
+            ports.Count(p => p.Is(0xffef,0) && p.Duplex(64) && p.Feature == 0) == 1;
         bool Accept(HidPort p) => profile.Protocol switch
         {
             BatteryProtocol.LeobogGm3 => p.Interface(1) && p.Is(0xff02, 2) && p.Input == 8 &&
                 p.Output == 0 && p.Feature == 520 && p.Product.Trim().Equals("Gaming MS", StringComparison.OrdinalIgnoreCase),
             BatteryProtocol.MchoseG87 => p.Interface(1) && p.Is(0xff00, 1) && p.Input == 8 &&
                 p.Output == 0 && p.Feature == 520 && p.Product.Trim().Equals("MCHOSE G87", StringComparison.OrdinalIgnoreCase),
+            BatteryProtocol.Evision when unnamedKeyboard && p.Product.Length == 0 =>
+                p.Is(0xff1c,0x92) && p.Duplex(64) && p.Feature == 0,
             BatteryProtocol.Razer when code is "1532:00E5" or "1532:00E6" or "1532:00E2" or "1532:00E3" =>
                 p.Interface(3) && p.Is(12, 1) && p.Feature == 91 && p.Output == 0,
             BatteryProtocol.Razer => p.Interface(0) && p.Is(1, 2) &&
@@ -163,6 +173,7 @@ static partial class UsbProfiles
             BatteryProtocol.BitMouse => p.Is(0xff05, 1) && p.Output == 64 && p.Input is >= 8 and <= 65,
             BatteryProtocol.Compx => p.Is(0xff02, 2) && p.Duplex(17),
             BatteryProtocol.Areson or BatteryProtocol.AresonSteps => p.Is(0xff02, 2) && p.Feature == 17,
+            BatteryProtocol.Rapoo when code == "24AE:1464" => p.Is(0xff00, 2) && p.Duplex(19) && p.Feature == 0,
             BatteryProtocol.Rapoo => p.Is(0xff00, 2) && (p.Input is 16 or 19 || p.Input == 13 && code == "24AE:1417"),
             BatteryProtocol.Solakaka => p.Is(10, 0) && p.Input == 32,
             BatteryProtocol.Sonix => p.Is(0xff60, 0x61) && p.Duplex(33) && code switch

@@ -22,10 +22,11 @@ static partial class UsbQueries
                 r = await Ask(Frame(65,0,15,32), b => b.Length == 65 && Starts(b,0,15,32) &&
                     (b[15] & 127) is >= 1 and <= 100);
                 return r == null ? null : r[15] & 127;
-            case BatteryProtocol.Raigor:
-                r = await Ask(Frame(8,0xb5,5), b => b.Length == 8 && Starts(b,0xb5,5,0x94,4) &&
-                    (b[4] | b[5]) != 0 && b[6] <= 100);
-                return r?[6];
+            case BatteryProtocol.Hs6209:
+                // B5 05 and unsolicited B5 67 carry link state, never a percentage.
+                r = await send(Frame(8,0xb5,1), b => b.Length == 8 && Starts(b,0xb5,1,1) &&
+                    (b[3] & 127) is >= 1 and <= 100, 900);
+                return r == null ? null : r[3] & 127;
             case BatteryProtocol.Sprime:
                 r = await Ask(Frame(32,5,0x15,0,0,1), b => b.Length == 32 && Starts(b,5,0x15) &&
                     b[9] <= 100 && (d.Profile.Cable || b[12] != 0) && b.Skip(5).Any(x => x != 0));
@@ -83,12 +84,25 @@ static partial class UsbQueries
                     b[15] != 0 && b[14] <= 100 && (b.Skip(5).Take(27).Sum(x => (int)x) & 255) == b[32]);
                 return r?[14];
             case BatteryProtocol.Evision:
+                if (d.Code == "320F:5088" && d.Port.Duplex(64) &&
+                    d.Profile.Model.ToUpperInvariant() is "WIRELESS GAMING KEYBOARD" or "RAINY 75")
+                {
+                    // These receivers answer only in short windows. Stop at the first status frame.
+                    var query = Frame(64,4,0,0,26,6);
+                    for (int i = 0; i < 10; i++)
+                    {
+                        r = await send(query, b => b.Length == 64 && Starts(b,4,0,0,26,6,0,0,0) &&
+                            b[8] <= 100 && b[9] <= 2, 150);
+                        if (r != null) return r[8] == 0 ? null : r[8];
+                    }
+                    return null;
+                }
                 byte seq = NextId();
                 bool vgn = d.Profile.Model.StartsWith("VGN ",StringComparison.OrdinalIgnoreCase) ||
                     d.Profile.Model.StartsWith("VXE ",StringComparison.OrdinalIgnoreCase);
                 r = await send(Frame(d.Port.Output,4,seq,0,26,vgn ? (byte)6 : (byte)0),
                     b => b.Length == d.Port.Input && Starts(b,4,seq,0,26) && b[5] == 0 && b[6] == 0 &&
-                        b[8] is > 0 and <= 100 && b[9] <= 2, 2500);
+                        b[7] < 0xfe && b[8] is > 0 and <= 100 && b[9] <= 2, 2500);
                 return r?[8];
             default: return null;
         }

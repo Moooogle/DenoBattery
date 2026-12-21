@@ -65,7 +65,8 @@ static partial class DeviceReader
             }
             finally { lock (Busy) Busy.Remove(path); }
         });
-        int deadline = target.Passive ? 6000 : shared || target is OmniTarget ? 4200 :
+        int deadline = target.Passive ? 6000 : shared || target is OmniTarget ||
+            target.Profile.Protocol == BatteryProtocol.Hs6209 ? 4200 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
         return done == work ? await work : missed;
@@ -163,20 +164,52 @@ static partial class DeviceReader
                 }
             }
             if (stream == null) return null;
+            if (target.Profile.Protocol == BatteryProtocol.Hs6209 && request != null)
+            {
+                // Some Inphic receivers silently ignore WriteFile. Use the same status
+                // request over the HID control pipe with a read already pending.
+                try
+                {
+                    var answer = await Transfer(request, accept, milliseconds);
+                    if (answer != null) return answer;
+                }
+                catch (IOException) { }
+                using var limit = new CancellationTokenSource(2500);
+                var pending = Receive(accept, limit.Token);
+                bool sent = false;
+                try { sent = HidD_SetOutputReport(stream.SafeFileHandle, request, request.Length); }
+                finally { if (!sent) limit.Cancel(); }
+                var result = await pending;
+                return sent ? result : null;
+            }
+            return await Transfer(request, accept, milliseconds);
+        }
+
+        async Task<byte[]?> Transfer(byte[]? request, Func<byte[], bool> accept, int milliseconds)
+        {
             using var timeout = new CancellationTokenSource(milliseconds);
             try
             {
                 if (request != null && !target.Feature)
-                    await stream.WriteAsync(request, 0, request.Length, timeout.Token);
+                    await stream!.WriteAsync(request, 0, request.Length, timeout.Token);
+                return await Receive(accept, timeout.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return null; }
+        }
+
+        async Task<byte[]?> Receive(Func<byte[], bool> accept, CancellationToken token)
+        {
+            try
+            {
                 var buffer = new byte[input];
-                while (!timeout.IsCancellationRequested)
+                while (!token.IsCancellationRequested)
                 {
-                    int length = await stream.ReadAsync(buffer, 0, buffer.Length, timeout.Token);
+                    int length = await stream!.ReadAsync(buffer, 0, buffer.Length, token);
                     if (length == 0) break;
                     if (length == input && accept(buffer)) return buffer;
                 }
             }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             return null;
         }
 
@@ -189,6 +222,8 @@ static partial class DeviceReader
 
     [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
     static extern bool HidD_SetFeature(SafeFileHandle handle, byte[] buffer, int size);
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool HidD_SetOutputReport(SafeFileHandle handle, byte[] buffer, int size);
     [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
     static extern bool HidD_GetFeature(SafeFileHandle handle, [In, Out] byte[] buffer, int size);
 }

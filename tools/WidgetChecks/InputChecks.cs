@@ -33,6 +33,10 @@ static class InputChecks
               Usb("PRO X", Both) == null && Usb("PRO X RAPID Clone", Both) == null,
             "编号兜底、单接口缺失、别名与相似型号");
         var dongle = Usb("Razer DeathAdder V3 Pro", Both, @"USB\VID_1532&PID_00B7\c")!;
+        check(Usb("Wireless-Receiver", Both, @"USB\VID_249A&PID_5C2F\a") is
+            { Kind:DeviceKind.Mouse, Name:"", Online:false, Percent:null, Connection:Connection.Dongle } &&
+            Usb("Wireless-Receiver", Keyboard, @"USB\VID_249A&PID_5C2F\b") == null,
+            "英菲克 IN9 和 T1 Pro 共用接收器，只显示接收器状态，不猜型号和电量");
         check(dongle is { Kind: DeviceKind.Mouse, Online:false, Percent:null, Connection:Connection.Dongle } &&
               WidgetState.From([rapid,dongle], []).Rows[0] == dongle &&
               WidgetState.From([dongle, razer], []).Rows[0] == razer &&

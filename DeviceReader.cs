@@ -25,7 +25,8 @@ static partial class DeviceReader
 
     public static async Task<BatteryDevice[]> ScanAsync(Action<string> diagnostic, bool usbOnly = true)
     {
-        var devices = ReadInputs(diagnostic, usbOnly);
+        var compositeIds = new HashSet<string>();
+        var devices = ReadInputs(diagnostic, usbOnly, compositeIds);
         HidD_GetHidGuid(out var hidGuid);
         if (CM_Get_Device_Interface_List_SizeW(out uint count, ref hidGuid, null, 0) != 0 || count <= 1)
             return devices.ToArray();
@@ -42,7 +43,7 @@ static partial class DeviceReader
         {
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
-            if (id == null || code == null && !usbOnly && !inputIds.Contains(id)) continue;
+            if (id == null || code == null && !usbOnly && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
             {
@@ -177,7 +178,7 @@ static partial class DeviceReader
         return false;
     }
 
-    private static List<BatteryDevice> ReadInputs(Action<string> diagnostic, bool usbOnly)
+    private static List<BatteryDevice> ReadInputs(Action<string> diagnostic, bool usbOnly, HashSet<string> compositeIds)
     {
         bool mobile = PowerDeterminePlatformRole() == 2; // PlatformRoleMobile
         var readings = new BluetoothReadings();
@@ -257,6 +258,10 @@ static partial class DeviceReader
                 result.Add(device);
 
             string tag = UsbProfiles.HardwareId(pair.Key) ?? "ACPI";
+            // Include only interface metadata for skipped composite inputs. They
+            // never enter the standard battery candidate list or receive queries.
+            if (tag != "ACPI" && pair.Value.Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
+                compositeIds.Add(tag);
             string decision = device != null ? $"{device.Kind} / {device.Connection}" :
                 UsbProfiles.Identify(pair.Key) != null ? "另查协议 / protocol" : "跳过 / skipped";
             diagnostic($"输入 / Input {tag}  {pair.Value.Functions} -> {decision}");

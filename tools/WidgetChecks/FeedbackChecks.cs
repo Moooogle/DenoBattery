@@ -14,6 +14,8 @@ static class FeedbackChecks
             InputIdentity.BuiltIn
         };
         var report = FeedbackReport.Build(devices, [
+            "249A:5C2F  0001:0002  8/0/0  无电量协议 / no battery profile",
+            "249A:5C2F  0001:0002  8/0/0  无电量协议 / no battery profile Alice",
             "输入 / Input 1532:00B6  Mouse, Keyboard -> Mouse / Usb",
             "046D:C548  FF00:0002  20/20/0", "046D:C548  HidPlus  Mouse 90%, Keyboard 0%",
             "scan failed 0x80070002", "373B:124F  BitMouse  无有效读数 / no valid reply",
@@ -22,7 +24,8 @@ static class FeedbackChecks
         check(report.Contains("panel Mouse 1532:00B6") && report.Contains("Razer DeathAdder V3 Pro") &&
             report.Contains("Mouse, Keyboard -> Mouse") && report.Contains("20/20/0") && report.Contains("0x80070002") &&
             report.Contains("HidPlus  Mouse 90%, Keyboard 0%") && report.Contains("no valid reply") &&
-            report.Contains("lower-priority Keyboard"), "诊断包含面板选择、复合接口、错误码及电量查询结果");
+            report.Contains("no battery profile") && report.Contains("lower-priority Keyboard"),
+            "诊断包含面板选择、复合接口、错误码及电量查询结果");
         check(!new[] {"secret","Alice","FFEEDD001122","1234-abcd","someone@"}.Any(report.Contains),
             "不发送自定义设备名、设备实例、蓝牙地址、文件路径及非白名单日志");
         var receiver = FeedbackReport.Build([

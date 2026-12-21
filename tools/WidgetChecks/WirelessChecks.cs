@@ -49,9 +49,24 @@ static partial class UsbChecks
         check(nano.Listener == nano.Port && Replay(nano,(Packet(9,0,130),Packet(16,130,0,0,0,0,0,0,0,193,1))) == 65 &&
             Replay(nano,(Packet(9,0,130),Packet(16,130,0,0,0,0,0,0,0,193,0))) == null,"ATK 8K Nano 忽略离线电量");
         var msi = Target("0DB0:0D3C",Port(0xff00,1,65) with {Path="hid&mi_01"});
-        check(Replay(msi,(Packet(65,0,15,32),Packet(65,Hex("00 0F 20 00 00 23 05 7A 91 00 00 00 00 05 80 56")))) == 86 &&
-            Replay(Target("1EA7:0066",Port(0xffb5,1,8)),(Packet(8,181,5),Hex("B5 05 94 04 35 09 40 38"))) == 64,
-            "MSI GM31 与 Raigor III 公开状态数据分别为 86% 和 64%");
+        check(Replay(msi,(Packet(65,0,15,32),Packet(65,Hex("00 0F 20 00 00 23 05 7A 91 00 00 00 00 05 80 56")))) == 86,
+            "MSI GM31 公开状态数据为 86%");
+        var hs = Target("1EA7:0066", Port(0xffb5,1,8));
+        var status01 = Packet(8,0xb5,1);
+        check(Session(hs, q => q != null && q.SequenceEqual(status01) ? [
+                Hex("B5 05 94 04 35 09 14 38"), Hex("B5 67 01 00 00 00 00 40"), q,
+                Hex("B5 01 01 38 35 09 14 38")] : []).Single().Percent == 56 &&
+            Replay(hs,(status01,Hex("B5 01 01 14 35 09 40 38"))) == 20 &&
+            Replay(hs,(status01,Hex("B5 01 01 E4 00 00 00 00"))) == 100 &&
+            hs.Reading(null).Id != hs.Port.Path && hs.Reading(null).Id == hs.Reading(20).Id,
+            "HS6209 忽略连接标志、心跳和旧缓存，仍可读取真实的 20%、56% 和 100%");
+        check(new[] { "B5 05 94 04 35 09 40 38", "B5 01 00 14 00 00 00 00",
+            "B5 01 01 00 00 00 00 00", "B5 01 01 65 00 00 00 00", "B5 01 01 14" }
+                .All(x => Replay(hs,(status01,Hex(x))) == null) &&
+            Replay(hs,(status01,null)) == null && UsbProfiles.Match(hs.Code,[hs.Port,hs.Port]) == null &&
+            UsbProfiles.Match(hs.Code,[hs.Port with { Page=0xffbc }]) == null &&
+            Target("32C2:0018",hs.Port).Profile.Protocol == BatteryProtocol.Hs6209,
+            "HS6209 拒绝旧帧、无响应、离线、越界、短包和不唯一接口");
         var wl = Target("36A7:A868",Port(0xffff,0,0,65));
         var ping = Packet(65,0,0,0,2,2,0,131);
         check(Replay(wl,(ping,Packet(65,0,161,0,2,2,0,131,0,72))) == 72 &&
@@ -83,6 +98,23 @@ static partial class UsbChecks
         check(UsbProfiles.Match(ev.Code,[ev.Port with {Product="Other"}]) == null &&
             Session(ev,q => [Packet(32,4,q![1],0,26,6,0,0,0,93,0)]).Single().Percent == 93,
             "共用 Evision 接收器核对产品名和序列号");
+        var atkPort = Port(0xff1c,0x92,64,0,"ATK V75K 2.4G Dongle");
+        var other = Port(0xffef,0,64);
+        var keys = new HidPort("keyboard",1,6,9,2,65);
+        var v75k = Target("320F:5088",other,keys,atkPort);
+        check(v75k.Port == atkPort && v75k.Reading(null).Name == "ATK V75K" &&
+            Session(v75k,q => q != null && q.SequenceEqual(Packet(64,4,q[1],0,26,0)) ? [
+                Packet(64,4,0,0,26,0,0,0,0,24), Packet(64,4,q[1],0,26,0,0,0,255,23),
+                Packet(64,4,q[1],0,26,0,0,0,0,78,1)] : []).Single().Percent == 78 &&
+            UsbProfiles.Match(v75k.Code,[other,keys,atkPort,atkPort]) == null &&
+            UsbProfiles.Match(v75k.Code,[other,keys,atkPort with { Product="Other" }]) == null &&
+            UsbProfiles.Match(v75k.Code,[atkPort with { Product="" }]) == null &&
+            Target(v75k.Code,other,keys,atkPort with { Product="" }).Profile.Model == "",
+            "V75K 仅查询 64 字节 FF1C，验证序号和拒绝码，无名称时须同时匹配两组辅助接口");
+        var generic = Target(v75k.Code,atkPort with { Product="Wireless Gaming Keyboard" });
+        var plain = Packet(64,4,0,0,26,6);
+        check(Replay(generic,(plain,null),(plain,Packet(64,4,0,0,26,6,0,0,0,86))) == 86 &&
+            Replay(generic,(plain,plain)) == null, "64 字节通用键盘短窗口内重试，回放 86%，拒绝回显");
         var sora = Target("1915:AE1C",Port(0xffa0,1,0,32));
         check(Replay(sora,(Packet(32,5,21,0,0,1),Packet(32,5,21,0,0,0,0,0,0,0,0,0,0,1))) == 100 &&
             Replay(sora,(Packet(32,5,21,0,0,1),Packet(32,5,21,0,0,0,0,0,0,0,90))) == null,

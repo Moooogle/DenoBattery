@@ -4,10 +4,17 @@
 
 ## 如何理解测试结果
 
-- 电乃的设备表包含 337 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的设备表包含 339 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 1.2.3 新增范围与限制
+
+- 英菲克 F1 二代所在的 HS6209 系列接收器（含 `1EA7:0066`、`32C2:0018`）仅从 FFB5:0001 的 B5 01 状态回复取鼠标电量。旧版曾把 B5 05 的连接标志当作电量，旧缓存不再沿用。普通请求无响应时改用 HID 输出报告。键鼠套装的键盘电量仍待确认。[协议说明](https://github.com/battery-hub/battery-hub/blob/b919f2fdca5d375067574776710ec71cf573e502/src/main/hid/drivers/hs6209.js) · [英菲克同系列实测](https://github.com/minghao680/mouse-battery-tray/blob/master/MouseBatteryTray.cs#L717-L739)
+- ATK V75K 对应的 `320F:5088` 接收器新增 64 字节 FF1C:0092 接口匹配。没有产品名时须另有同一键盘的两组特征接口，不推断具体型号。V75K 使用模拟回复，通用键盘回放公开的 86% 报文。[ATK 协议参考](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/src/drivers/atk_keyboard.cpp) · [通用键盘实测](https://github.com/battery-hub/battery-hub/issues/407)
+- 雷柏 VT3S V2 无线接收器（`24AE:1464`）仅监听 FF00:0002 的 19 字节报告。若暂无读数，可移动鼠标后刷新。接口与读数来自[公开设备记录](https://github.com/wushuai0802/myfinder-device-battery/issues/2173)，测试帧按协议构造。
+- 英菲克 IN9 升级版、泰坦精英 T1 Pro 等共用 `249A:5C2F`，只标记鼠标接收器已连接，不推断型号、在线状态或电量。未匹配协议的复合键鼠在反馈预览中补充接口编号和报告长度，不包含设备名称或原始数据。
 
 ## 1.2.2 新增范围与限制
 
