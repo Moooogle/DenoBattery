@@ -90,6 +90,8 @@ static partial class UsbProfiles
         Mouse(BatteryProtocol.Msi, "0DB0:9E22", "MSI VERSA 300 ELITE WIRELESS");
         Mouse(BatteryProtocol.Msi, "0DB0:0D3C 0DB0:0D3B+", "MSI Clutch GM31 Lightweight Wireless");
         Mouse(BatteryProtocol.Hs6209, "1EA7:0066 1EA7:0064 32C2:0018 32C2:0064 32C2:0066", "");
+        Mouse(BatteryProtocol.Hs6219, "32C2:0027", "");
+        Mouse(BatteryProtocol.Lingbao, "088D:052F", "");
         Mouse(BatteryProtocol.Sprime, "1915:AC1C 1915:AD8C 1915:AC11+ 1915:AC12+ 1915:AC13+", "Sprime PM1");
         Mouse(BatteryProtocol.Sprime, "1915:AE1C 1915:AE11+", "Ninjutso Sora V2");
         Mouse(BatteryProtocol.Ninjutso, "093A:EB01 093A:E020+", "Ninjutso Ten / Air");
@@ -145,6 +147,7 @@ static partial class UsbProfiles
             BatteryProtocol.Msi => p.Interface(1) && p.Duplex(65) &&
                 (code == "0DB0:9E22" ? p.Is(0xff0d,0xb0) : p.Is(0xff00,1)),
             BatteryProtocol.Hs6209 => p.Is(0xffb5,1) && p.Duplex(8) && p.Feature == 0,
+            BatteryProtocol.Hs6219 => p.Interface(2) && p.Is(0xff0f,1) && p.Input == 32 && p.Output == 16 && p.Feature == 0,
             BatteryProtocol.Sprime => p.Is(0xffa0,1) && p.Feature == 32,
             BatteryProtocol.Ninjutso => p.Is(0xff01,1) && p.Feature == 16,
             BatteryProtocol.Delux => p.Is(0xff00,1) && p.Feature == 33,

@@ -5,6 +5,7 @@ static partial class UsbChecks
     static void ReceiverChecks(Action<bool,string> check)
     {
         MultiModeChecks(check);
+        ReceiverLayoutChecks(check);
         var epos = Port(0xffff,1,107);
         var dongle = Target("1395:0303",epos);
         var cable = Target("1395:0101",epos);

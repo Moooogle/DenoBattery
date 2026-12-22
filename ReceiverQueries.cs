@@ -2,6 +2,27 @@ namespace DenoBattery;
 
 static partial class UsbQueries
 {
+    // Same VID/PID, different status pages. Select by the full name on MI_03.
+    static async Task<int?> KeyboardStatus(UsbTarget d, Exchange send)
+    {
+        bool x87 = d.Profile.Model.Length == 0;
+        bool ajazz = d.Profile.Model == "AJAZZ AK980 PRO";
+        if (ajazz && await SonixStatus(send) is { } first) return first[4] == 0 ? null : first[4];
+        var ask = Frame(33,0,0xaa,0x10,0x18);
+        if (x87) ask[7] = 1;
+        var page = await send(ask,b => b.Length == 33 && Starts(b,0,0x55,0x10,0x18,0),600);
+        if (x87 && (page == null || page[5] == 0 && page.Skip(21).Take(5).All(x => x == 0)))
+        {
+            var fallback = await SonixStatus(send);
+            return fallback != null && fallback[4] != 0 ? fallback[4] : null;
+        }
+        if (page == null || page[26] is 0 or > 100) return null;
+        if (x87 && (page[5] != 0 || !page.AsSpan(21,5).SequenceEqual(new byte[]{2,0,5,0,2}))) return null;
+        if (ajazz && (page[5] != 0 || page[25] != 2 ||
+            !page.AsSpan(13,4).SequenceEqual(new byte[]{0x45,0x0c,0x39,0x80}))) return null;
+        return page[26];
+    }
+
     // G-HUB 1.1.0.31 requests six keyboard status bytes at offset zero.
     // The request carries the little-endian sum of bytes 3..63 at 1..2.
     static async Task<BatteryDevice[]> Mk71(UsbTarget d, Exchange send)

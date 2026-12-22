@@ -14,7 +14,9 @@ static partial class DeviceReader
     {
         // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
-            target.Code == "3554:FA09" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired ||
+            target.Profile.Protocol == BatteryProtocol.Lingbao ? 60_000 :
+            target.Code == "3554:FA09" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
+                or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 ||
             target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
@@ -50,6 +52,7 @@ static partial class DeviceReader
             try
             {
                 if (target.Profile.Protocol == BatteryProtocol.StandardHid) return ReadStandard(target);
+                if (target.Profile.Protocol == BatteryProtocol.Lingbao) return [ReadLingbao(target)];
                 if (target is OmniTarget omni) return await UsbQueries.ReadOmni(omni, SendOmni);
                 using var channel = new HidChannel(target);
                 if (target.Profile.Protocol == BatteryProtocol.LeobogGm3) await Task.Delay(180);

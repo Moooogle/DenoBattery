@@ -55,7 +55,8 @@ static partial class DeviceReader
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
             bool g2 = id is "35BB:A209" or "35BB:A009";
-            if (id == null || code == null && !usbOnly && !g2 && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
+            bool shared = id is "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37";
+            if (id == null || code == null && !usbOnly && !g2 && !shared && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
             {
@@ -65,7 +66,6 @@ static partial class DeviceReader
             diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
                 $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
                 (code == null ? "  无电量协议 / no battery profile" : ""));
-            bool shared = id is "1915:1025" or "B6A4:4001";
             if (code == null && !g2 && !shared && !inputIds.Contains(id)) continue;
             string? parent = UsbParent(path);
             if (code == null)
@@ -85,7 +85,8 @@ static partial class DeviceReader
             // be tied to one physical receiver. Never merge two by model alone.
             if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"
                 or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018" or "3554:FB35" or "3554:FB36"
-                or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"))
+                or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"
+                or "05AC:024F" or "0C45:FEFE" or "088D:052F" or "32C2:0027"))
             {
                 diagnostic($"{id}  接口不匹配或不唯一 / skipped");
                 continue;
@@ -101,9 +102,11 @@ static partial class DeviceReader
         foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
-            if (devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
+            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37") &&
+                devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
             var device = UsbProfiles.SharedInput(group.First().Code, id, group.Select(x => x.Port).ToArray());
             if (device == null) continue;
+            RemoveInputFallback(devices,group.Key);
             devices.Add(device);
             candidates[id] = device;
         }
@@ -127,7 +130,8 @@ static partial class DeviceReader
             {
                 var detected = UsbProfiles.KeyboardReceiver(group.First().Code, collections) ??
                     UsbProfiles.FixedHeadset(group.First().Code, collections);
-                if (detected != null) devices.Add(detected);
+                if (detected != null && !devices.Any(d => d.Id.Equals("usb:" + group.Key,StringComparison.OrdinalIgnoreCase)))
+                    devices.Add(detected);
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
                 continue;
             }
@@ -142,7 +146,8 @@ static partial class DeviceReader
         {
             var target = targets[i];
             var result = readings[i];
-            var values = result.Where(d => d.Percent.HasValue).Select(d => $"{d.Kind} {d.Percent}%");
+            var values = result.Where(d => d.Percent.HasValue && d.Age == ReadingAge.Current)
+                .Select(d => $"{d.Kind} {d.Percent}%");
             diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
                 string.Join(", ", values.DefaultIfEmpty("无有效读数 / no valid reply")));
             if (target.InputId != null && result.Length != 0)
@@ -389,11 +394,16 @@ static partial class DeviceReader
         public readonly uint Id = id;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private unsafe struct HidCaps
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    private struct HidCaps
     {
-        public ushort Usage, UsagePage, InputLength, OutputLength, FeatureLength;
-        private fixed ushort Remaining[27];
+        [FieldOffset(0)] public ushort Usage;
+        [FieldOffset(2)] public ushort UsagePage;
+        [FieldOffset(4)] public ushort InputLength;
+        [FieldOffset(6)] public ushort OutputLength;
+        [FieldOffset(8)] public ushort FeatureLength;
+        [FieldOffset(58)] public ushort FeatureButtons;
+        [FieldOffset(60)] public ushort FeatureValues;
     }
 
     [DllImport("hid.dll")] private static extern void HidD_GetHidGuid(out Guid guid);

@@ -9,7 +9,8 @@ enum BatteryProtocol
     Centurion, Avnera, BlackShark, BlackSharkX, SharkPa, WlMouse, Finalmouse, Bragi, CorsairVoid,
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
-    LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired
+    LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
+    Hs6219, Lingbao, HfdKeyboard
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -33,6 +34,9 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
+        if (Profile.Protocol is BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
+            (Code == "0C45:FEFE" && Profile.Protocol == BatteryProtocol.Sonix))
+            return new(Port.Path,name,Profile.Kind,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Code is "3554:FB35" or "3554:FB36")
         {
             if (Port.Product.Trim().ToUpperInvariant() is "AULA V3 PRO" or "AULA V3PRO")
@@ -100,9 +104,18 @@ static partial class UsbProfiles
     // keyboard receiver, but do not select a model-specific query.
     internal static BatteryDevice? KeyboardReceiver(string code, HidPort[] ports)
     {
-        if (code != "320F:5088") return null;
         bool One(int page, int usage, int input, int output, int feature = 0) =>
             ports.Count(p => p.Is(page,usage) && p.Input == input && p.Output == output && p.Feature == feature) == 1;
+        // 05AC:024F is also used by unrelated wireless dongles. The 520-byte
+        // keyboard layout alone does not identify a model or authorize writes.
+        if (code == "05AC:024F" && One(1,6,9,2,65) && One(1,6,16,0) && One(1,2,8,0) &&
+            One(0xff00,1,0,0,520) && One(0xff00,1,0,0,6) && One(0xff00,1,4,0) &&
+            !ports.Any(p => p.Page is 0xff60 or 0xff02 or 0xff04))
+        {
+            var keys = ports.Single(p => p.Is(1,6) && p.Feature == 65 && p.Input == 9 && p.Output == 2);
+            return new(keys.Path,"",DeviceKind.Keyboard,null,Connection.Usb);
+        }
+        if (code != "320F:5088") return null;
         if (!One(1,6,9,2,65) || !One(1,6,16,0) || !One(1,0,33,33) ||
             !One(1,2,8,0) || !One(0xff1c,0x92,64,64)) return null;
         var port = ports.Single(p => p.Is(0xff1c,0x92) && p.Duplex(64) && p.Feature == 0);
@@ -114,10 +127,19 @@ static partial class UsbProfiles
         port.Duplex(64) && port.Feature == 0
             ? new(port.Path, "HECATE G2", DeviceKind.Earbuds, null, Connection.Dongle) : null;
 
-    // Both IDs have appeared on unrelated devices. Only classify a complete
+    // Shared IDs appear on unrelated devices. Only classify a complete
     // interface layout on one USB parent. This never selects a vendor query.
     internal static BatteryDevice? SharedInput(string code, string id, HidPort[] ports)
     {
+        // The 21-byte control collection cannot receive a 64-byte VHUB request.
+        if (code == "391D:1A37" && One(0,1,2,8) && One(1,0xff04,1,21,21) &&
+            One(1,0xff00,1,0,0,1032) && One(1,0xff00,1,0,0,6))
+            return new(id,ports.Any(p => p.Product.Equals("Dragonfly F1 V2 Pro+",StringComparison.OrdinalIgnoreCase))
+                ? "VGN Dragonfly F1 V2 Pro+" : "",DeviceKind.Mouse,null,Connection.Dongle);
+        if (code == "1A2C:7FFF" && One(2,0xff01,1,65,65) && One(1,0xff01,0xff01,4) &&
+            One(0,1,6,65,2) && One(1,1,6,64) && One(1,12,1,3) && One(1,1,128,2))
+            return new(id,ports.Any(p => InputIdentity.WirelessKeyboard(p.Product) == "AULA S98") ? "AULA S98" : "",
+                DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
         if (code is not ("1915:1025" or "B6A4:4001")) return null;
         if (ports.Any(p => p.Is(1,6) && InputIdentity.IsF99(p.Product)) &&
             !ports.Any(p => p.Product.IndexOf("mouse",StringComparison.OrdinalIgnoreCase) >= 0))
@@ -250,6 +272,9 @@ static partial class UsbProfiles
             ports.Count(p => p.Is(0xffef,0) && p.Duplex(64) && p.Feature == 0) == 1;
         bool Accept(HidPort p) => profile.Protocol switch
         {
+            BatteryProtocol.Lingbao => p.Is(0xff00,1) && p.Interface(1) && p.Duplex(0) && p.Feature == 33 &&
+                p.Product == "Wireless-Receiver" && ports.Count(x => x.Is(0xff00,1)) == 1 &&
+                ports.Any(x => x.Is(0x8c,6) && x.Duplex(65) && x.Feature == 0),
             BatteryProtocol.Mk71 => p.Is(0xff1c,0x92) && p.Duplex(64),
             BatteryProtocol.AulaWired => p.Is(0xff00,1) && p.Feature == 520,
             BatteryProtocol.EposH3 => p.Interface(3) && p.Is(0xffff,1) && p.Duplex(107) && p.Feature == 0,
@@ -324,6 +349,18 @@ static partial class UsbProfiles
         }
         if (matches.Length != 1) return null;
         var port = matches[0];
+        if (code == "0C45:FEFE" && port.Feature == 0)
+        {
+            string? model = port.Product.Trim().ToUpperInvariant() switch
+            {
+                "AULA F87PROV2D DONGLE" => "AULA F87ProV2",
+                "MINI 60 HE PRO DONGLE" => "AULA MINI 60 HE PRO",
+                "2.4G DONGLE" => "",
+                "AJAZZ AK980 PRO 2.4G" => "AJAZZ AK980 PRO",
+                _ => null
+            };
+            if (model != null) profile = new(BatteryProtocol.HfdKeyboard,model,DeviceKind.Keyboard);
+        }
         if (code == "3554:FA09" && ports.Any(p => InputIdentity.IsF99(p.Product)))
             profile = profile with { Model = "AULA F99" };
         if (profile.Protocol == BatteryProtocol.Nano8K) return new(code, profile, port, port);

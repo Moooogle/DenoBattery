@@ -16,6 +16,13 @@ static partial class UsbQueries
     static int Sum(byte[] frame, int count) => frame.Take(count).Sum(b => (int)b) & 255;
     static bool Sum55(byte[] b) => b.Length == 17 && Sum(b, 17) == 0x55;
     static bool Starts(byte[] b, params byte[] prefix) => b.AsSpan().StartsWith(prefix);
+    static Task<byte[]?> SonixStatus(Exchange send)
+    {
+        var ask = Frame(33,0,0x20,1);
+        ask[32] = 0x21;
+        return send(ask,b => b.Length == 33 && Starts(b,0,0x20,1,0) && b[4] <= 100 &&
+            Sum(b,32) == b[32] && !b.SequenceEqual(ask),600);
+    }
     // Windows prepends report ID 0. The checksum excludes status and transaction ID.
     static byte RazerChecksum(byte[] frame)
     {
@@ -132,12 +139,11 @@ static partial class UsbQueries
                     b[4] <= 100 && b[5] <= 1, 5600);
                 return r?[4];
 
+            case BatteryProtocol.HfdKeyboard:
+                return await KeyboardStatus(d,exchange);
             case BatteryProtocol.Sonix:
-                var sonix = Frame(33, 0, 0x20, 1);
-                sonix[32] = 0x21;
-                r = await Ask(sonix, b => b.Length == 33 && Starts(b, 0, 0x20, 1, 0) &&
-                    b[4] is > 0 and <= 100 && Sum(b, 32) == b[32]);
-                return r?[4];
+                r = await SonixStatus(exchange);
+                return r != null && r[4] > 0 ? r[4] : null;
 
             case BatteryProtocol.F99:
                 r = await Ask(Frame(33, 0, 0xaa, 0x10, 0x18), b => b.Length == 33 &&

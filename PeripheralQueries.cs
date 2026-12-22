@@ -22,6 +22,11 @@ static partial class UsbQueries
                 r = await Ask(Frame(65,0,15,32), b => b.Length == 65 && Starts(b,0,15,32) &&
                     (b[15] & 127) is >= 1 and <= 100);
                 return r == null ? null : r[15] & 127;
+            case BatteryProtocol.Hs6219:
+                // The second slot is not the mouse. Ignore transient 00 80 and offline reports.
+                r = await send(Frame(16,0x0e,0x20), b => b.Length == 32 && Starts(b,0x0e,0x20) &&
+                    (b[9] & 0x80) != 0 && (b[8] & 127) is > 0 and <= 100, 900);
+                return r == null ? null : r[8] & 127;
             case BatteryProtocol.Hs6209:
                 // B5 05 and unsolicited B5 67 carry link state, never a percentage.
                 r = await send(Frame(8,0xb5,1), b => b.Length == 8 && Starts(b,0xb5,1,1) &&

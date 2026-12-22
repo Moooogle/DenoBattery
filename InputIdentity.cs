@@ -59,6 +59,7 @@ static class InputIdentity
         NormalizeProduct(product) switch
         {
             "acer okr232" or "okr232" or "acer okr232 keyboard" => "Acer OKR232",
+            "aula s98" or "aula s98 keyboard" or "aula s98 bt" or "aula s98 5.0" => "AULA S98",
             "xiaomi mk71 pro" or "xiaomi mechanical keyboard mk71 pro" or "mk71 pro" => "Xiaomi MK71 Pro",
             _ => null
         };
@@ -161,7 +162,7 @@ sealed class PhysicalInput(string id)
             return new("usb:" + id, "", DeviceKind.Mouse, null, code == "3554:FB36" ? Connection.Usb : Connection.Dongle);
         // A composite mouse can survive enumeration even when the vendor
         // collection is busy or absent. Its VID/PID doesn't tell us the model.
-        if ((code is "249A:5C2F" or "248D:5B5F" or "1D57:FA65" or "32C2:0018") &&
+        if ((code is "249A:5C2F" or "248D:5B5F" or "1D57:FA65" or "32C2:0018" or "32C2:0027" or "088D:052F") &&
             Functions == (InputFunctions.Mouse | InputFunctions.Keyboard))
             return new("usb:" + id, "", DeviceKind.Mouse, null, Connection.Dongle);
         if (keyboard && !internalPort && !Functions.HasFlag(InputFunctions.Other))
