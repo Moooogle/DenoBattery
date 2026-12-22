@@ -15,7 +15,7 @@ static class UpdateTransfer
     // stalls or fails, and keep any partial downloads alive until a verified win.
     internal static async Task<byte[]> Download(HttpClient client, string[] urls, int size,
         Action<byte[]> verify, Action<int, string> progress, CancellationToken token,
-        int timeoutSeconds, int sampleMs = 3000)
+        int timeoutSeconds, int sampleMs = 3000, Action<string, Exception>? onFailure = null)
     {
         token.ThrowIfCancellationRequested();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -25,6 +25,15 @@ static class UpdateTransfer
         async Task<(byte[], string)> Attempt(string url)
         {
             var route = Route(url);
+            try { return await Read(route, url).ConfigureAwait(false); }
+            catch (Exception e) when (CanRetry(e))
+            {
+                if (!stop.IsCancellationRequested) onFailure?.Invoke(route, e);
+                throw;
+            }
+        }
+        async Task<(byte[], string)> Read(string route, string url)
+        {
             var data = await Fetch(client, url, size, timeoutSeconds, bytes => {
                 lock (gate)
                 {

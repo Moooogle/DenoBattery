@@ -4,9 +4,9 @@ namespace DenoBattery;
 
 static partial class DeviceReader
 {
-    // The family uses the same 08/02 status command in 21- and 64-byte
-    // envelopes. This collection must prove its own report size in both
-    // directions. No initialization, writes to alternate ports or retries.
+    // The 21-byte status envelope is documented on a related receiver.
+    // Require descriptor proof and only listen for matching status frames.
+    // No command is confirmed on this 21-byte Pro+ collection.
     internal static UsbTarget? DragonflyTarget(BatteryDevice mouse, HidPort[] ports)
     {
         const string model = "Dragonfly F1 V2 Pro+";

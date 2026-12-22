@@ -24,7 +24,7 @@ record UsbProfile(BatteryProtocol Protocol, string Model, DeviceKind Kind = Devi
 record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listener = null, HidPort? ShortPort = null,
     string? InputId = null, bool StandardInput = false, bool LingbaoLayout = false)
 {
-    public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
+    public bool Passive => Profile.Protocol is BatteryProtocol.DragonflyStatus or BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger

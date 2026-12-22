@@ -102,6 +102,18 @@ sealed class UpdateWindow
             Text = T("每天自动检查更新", "Check for updates daily"), Checked = automatic };
         var close = new Button { Left = 182, Top = 306, Width = 104, Height = 38, TabIndex = 0,
             Text = T("关闭", "Close"), DialogResult = DialogResult.Cancel };
+        var viewLog = new LinkLabel { Left = 22, Top = 315, Width = 152, Height = 28, TabIndex = 4,
+            LinkColor = accent, Text = T("查看更新日志", "View update log") };
+        viewLog.Click += (_,_) => {
+            if (!File.Exists(UpdateLog.FilePath))
+            {
+                status.Text = T("还没有本地更新记录。", "No local updates recorded yet.");
+                return;
+            }
+            try { System.Diagnostics.Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"),
+                $"\"{UpdateLog.FilePath}\""); }
+            catch (Exception) { status.Text = T("无法打开更新日志。", "Could not open the update log."); }
+        };
         var action = new Button { Left = 296, Top = 306, Width = 138, Height = 38, TabIndex = 1,
             BackColor = accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Enabled = false };
         daily.Click += (_,_) => {
@@ -111,11 +123,11 @@ sealed class UpdateWindow
         bool updating = false, restart = false;
         using var cancel = new CancellationTokenSource();
         UpdateFeed? offer = null;
-        string PackageLabel(UpdateFeed feed, bool delta)
+        string PackageLabel(UpdateFeed feed, bool delta, int repairBytes = 0)
         {
-            int bytes = delta ? feed.ApplicablePatch!.size : feed.size;
+            int bytes = repairBytes > 0 ? repairBytes : delta ? feed.ApplicablePatch!.size : feed.size;
             string size = bytes < 1048576 ? $"{Math.Ceiling(bytes / 1024.0)} KB" : $"{bytes / 1048576.0:F1} MB";
-            string kind = delta ? T("增量更新", "Patch") : T("完整包", "Full");
+            string kind = repairBytes > 0 ? T("单文件", "File") : delta ? T("增量更新", "Patch") : T("完整包", "Full");
             return $"v{UpdateFeed.Current}  →  v{feed.Version}     ·     {kind} {size}";
         }
         async Task CheckNow()
@@ -139,7 +151,9 @@ sealed class UpdateWindow
                     offer = feed;
                     Seen(feed);
                     heading.Text = T("电乃有新版本啦！", "An update is available");
-                    version.Text = PackageLabel(feed, feed.ApplicablePatch != null);
+                    version.Text = feed.ApplicablePatch == null && feed.files != null
+                        ? $"v{UpdateFeed.Current}  →  v{feed.Version}     ·     " + T("按需下载", "On demand")
+                        : PackageLabel(feed, feed.ApplicablePatch != null);
                     status.Text = feed.Route + " · " + T("更新后自动重启，保留设置和面板位置。", "Deno will restart and keep your settings.");
                     action.Text = T("立即更新", "Update now");
                     close.Text = T("稍后再说", "Later");
@@ -175,28 +189,37 @@ sealed class UpdateWindow
             bar.Visible = true;
             bar.Value = 0;
             status.Text = T("正在下载…", "Downloading…");
+            var log = new UpdateLog(UpdateFeed.Current, offer.Version);
             try
             {
                 var progress = new Progress<UpdateProgress>(p => {
                     if (window.IsDisposed || !updating || cancel.IsCancellationRequested) return;
-                    if (p.Percent == 0) version.Text = PackageLabel(offer, p.Delta);
+                    if (p.Percent == 0) version.Text = PackageLabel(offer, p.Delta, p.File == null ? 0 : p.Bytes);
                     bar.Value = p.Percent;
+                    if (p.File != null)
+                    {
+                        status.Text = T("正在补齐文件", "Updating file") + $" · {p.Percent}%  ·  {p.Route}\r\n{p.File}";
+                        return;
+                    }
                     if (p.Percent == 100)
                     {
                         status.Text = p.Delta ? T("正在合成并验证新版…", "Rebuilding and verifying files…")
                             : T("正在验证更新包…", "Verifying the update…");
                         return;
                     }
-                    string message = !p.Delta && offer.ApplicablePatch != null ? T("已改用完整包", "Downloading the full package")
+                    string message = !p.Delta && (offer.ApplicablePatch != null || offer.files != null) ? T("已改用完整包", "Downloading the full package")
                         : T("正在下载", "Downloading");
                     status.Text = $"{message}… {p.Percent}%  ·  {p.Route}";
                 });
                 await Task.Run(() => offer.DownloadAndPrepare(progress, cancel.Token,
-                    data => UpdateProcess.Prepare(offer, data, en, cancel.Token)));
+                    data => UpdateProcess.Prepare(offer, data, en, cancel.Token),
+                    root: AppDomain.CurrentDomain.BaseDirectory,
+                    prepareFiles: changes => UpdateProcess.Prepare(offer, null, en, cancel.Token, changes), log: log));
                 restart = true;
             }
-            catch (Exception)
+            catch (Exception error)
             {
+                log.Write(cancel.IsCancellationRequested ? "cancelled" : "update-failed", error: error);
                 if (!cancel.IsCancellationRequested)
                 {
                     status.Text = T("更新未完成。请检查网络和文件夹写入权限，或稍后重试。", "Update failed. Check your connection and folder permissions, then try again.");
@@ -210,7 +233,7 @@ sealed class UpdateWindow
             if (restart || cancel.IsCancellationRequested) window.Close();
         };
         window.CancelButton = close;
-        window.Controls.AddRange([heading, version, notes, status, bar, daily, close, action]);
+        window.Controls.AddRange([heading, version, notes, status, bar, daily, close, action, viewLog]);
         window.ShowDialog();
         return restart;
     }

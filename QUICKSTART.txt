@@ -19,8 +19,9 @@ Starting with 1.1.0, choose Check for updates in the tray or panel menu.
 Live mode checks daily via Cloudflare and GH-Proxy, with GitHub as a fallback.
 No device readings are sent. Turn this off
 in the update window. Only Update now downloads and installs an update.
-From 1.2.0, Deno prefers a small patch for your version and downloads the full
-package if needed. Slow or failed downloads can switch routes automatically.
+From 1.2.10, Deno reuses unchanged files, prefers a small patch and can
+download individual files before falling back to a full package. Choose
+View update log for local diagnostics in %LOCALAPPDATA%\DenoBattery\update.log.
 Deno verifies the update before replacing files and restarting.
 Keep the app in a writable folder. Demo mode does not check for updates.
 
@@ -28,6 +29,7 @@ Move the pointer across or near the panel. Deno looks first, then gently turns h
 Move away to let her relax. Click her head to pat her. Hiding the panel pauses the animation.
 Live mode refreshes every 30 seconds and enables Start at sign-in on first use.
 Turn that option off before removing the app. Demo mode leaves it unchanged.
+Up to four XInput gamepads show the battery level reported by Windows (Empty, Low, Medium or Full). Wired devices and unknown batteries show connection status only.
 The headset row appears for connected classic Bluetooth audio or supported USB headset readings. Mouse and Keyboard are placeholders until a model is known.
 Without a battery bar, names can use the space up to the status and wrap to two lines.
 Hover over any shortened name for a moment to see it in full.
@@ -69,8 +71,9 @@ It does not upload anything or use cached battery levels.
 
 从 1.1.0 起，在托盘或面板菜单选择「检查更新」。默认每天通过 Cloudflare 和
 GH-Proxy 查询版本，必要时直连 GitHub，不附带设备数据。可关闭自动检查。演示模式不检查。
-点击「立即更新」才会下载、校验、安装并重启电乃。从 1.2.0 起，优先下载适合当前版本的
-增量补丁，无法使用时自动下载完整包。下载过慢或失败时会自动尝试其他线路。
+点击「立即更新」才会下载、校验、安装并重启电乃。安装 1.2.10 后，更新会复用未变的文件，
+优先使用增量补丁，缺失或损坏的文件可单独补齐，必要时才下载完整包。
+在更新窗口点「查看更新日志」可查看本机记录，日志保存在 %LOCALAPPDATA%\DenoBattery\update.log。
 请将电乃放在自己有写入权限的文件夹中。更新会保留语言、位置和登录自启设置。
 
 正式模式每 30 秒刷新，首次运行会开启登录自启。删除程序前请先关闭自启。
@@ -81,6 +84,7 @@ GH-Proxy 查询版本，必要时直连 GitHub，不附带设备数据。可关�
 没有电量条时，设备名称会用到状态文字前的空间，最多显示两行。名称仍显示不全时，悬停可查看全名。
 只确认了 USB 连接时显示「USB 已连接」。已识别的无线接收器缺少匹配的电量接口时显示「暂不支持读取电量」。
 雷蛇 DeathAdder V3 Pro 等 8 款鼠标需使用匹配的专用无线接收器。看到「等待鼠标响应」时可移动鼠标后刷新。
+最多同时显示四只 XInput 手柄。电量按 Windows 返回的档位显示，耗尽或低电量时提醒。有线或无有效读数时仅显示连接状态。
 连接经典蓝牙耳机后会展开耳机行，系统提供可匹配的电量时显示百分比。
 电量前的 ~ 表示按电压或档位估算。部分耳机和键盘会降低查询频率，以免打断音频或唤醒设备。
 鼠标短时无响应会自动重试并保留电量。满 90 秒仍未更新时，下次刷新标注「上次」。

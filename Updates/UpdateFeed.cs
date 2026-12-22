@@ -7,10 +7,10 @@ using System.Text.RegularExpressions;
 
 namespace DenoBattery;
 
-readonly record struct UpdateProgress(bool Delta, string Route, int Percent);
+readonly record struct UpdateProgress(bool Delta, string Route, int Percent, string? File = null, int Bytes = 0);
 
 [DataContract]
-sealed class UpdateFeed
+sealed partial class UpdateFeed
 {
     internal const string Host = "https://deno-updates-moooogle.pages.dev";
     internal const string Accelerator = "https://gh-proxy.org/";
@@ -78,6 +78,7 @@ sealed class UpdateFeed
                 from >= v || !sources.Add(patch.from) || patch.size <= 0 || patch.size >= feed.size ||
                 !ValidHash(patch.sha256))
                 throw new InvalidDataException();
+        feed.ValidateFiles();
         feed.Signed = bytes;
         return feed;
     }
@@ -149,44 +150,76 @@ sealed class UpdateFeed
         finally { stop.Cancel(); }
     }
 
+    private async Task<byte[]> FetchAsset(HttpClient client, string name, int bytes, Action<byte[]> verify,
+        IProgress<UpdateProgress> progress, CancellationToken token, bool delta, UpdateLog? log, string? file = null)
+    {
+        string pages = Host + "/" + name;
+        string github = $"https://github.com/Moooogle/{mirror}/releases/download/v{version}/{name}";
+        string[] urls = mirror == "" ? [pages] : Route switch {
+            "GH-Proxy" => [Accelerator + github, pages, github],
+            "GitHub" => [github, Accelerator + github, pages],
+            _ => [pages, Accelerator + github, github]
+        };
+        string kind = file != null ? "file" : delta ? "patch" : "full";
+        return await UpdateTransfer.Download(client, urls, bytes, verify, (percent, route) => {
+            if (percent == 100) log?.Write($"download={kind} route={route} bytes={bytes}", file);
+            progress.Report(new(delta, route, percent, file, bytes));
+        }, token, timeoutSeconds: 30 + bytes / 65536,
+            onFailure: (route, error) => log?.Write($"download-failed={kind} route={route}", file, error))
+            .ConfigureAwait(false);
+    }
+
     internal async Task DownloadAndPrepare(IProgress<UpdateProgress> progress, CancellationToken token,
-        Action<byte[]> prepare, HttpClient? client = null, Version? installed = null)
+        Action<byte[]> prepare, HttpClient? client = null, Version? installed = null, string? root = null,
+        Action<Dictionary<string, byte[]>>? prepareFiles = null, UpdateLog? log = null)
     {
         var source = installed ?? Current;
         if (Version <= source || size == 0) throw new InvalidOperationException();
         token.ThrowIfCancellationRequested();
         using var own = client == null ? Client() : null;
-        async Task<byte[]> Download(Patch? patch)
+        var http = client ?? own!;
+        log?.Write("start");
+        if (files != null && root != null && prepareFiles != null)
         {
-            string name = patch?.Name(Version) ?? Archive;
-            int bytes = patch?.size ?? size;
-            string pages = Host + "/" + name;
-            string github = $"https://github.com/Moooogle/{mirror}/releases/download/v{version}/{name}";
-            string[] urls = mirror == "" ? [pages] : Route switch {
-                "GH-Proxy" => [Accelerator + github, pages, github],
-                "GitHub" => [github, Accelerator + github, pages],
-                _ => [pages, Accelerator + github, github]
-            };
-            return await UpdateTransfer.Download(client ?? own!, urls,
-                bytes, patch == null ? VerifyZip : patch.Verify,
-                (percent, route) => progress.Report(new(patch != null, route, percent)), token,
-                timeoutSeconds: 30 + bytes / 65536).ConfigureAwait(false);
+            var changes = await BuildChanges(root, source, http, progress, token, log).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (changes != null)
+            {
+                try { prepareFiles(changes); return; }
+                catch (InvalidDataException e)
+                {
+                    token.ThrowIfCancellationRequested();
+                    log?.Write("fallback=full reason=staged-files-rejected", error: e);
+                }
+            }
         }
-
-        if (PatchFor(source) is { } patch)
+        else if (PatchFor(source) is { } patch)
         {
             byte[]? delta = null;
-            try { delta = await Download(patch).ConfigureAwait(false); }
-            catch (Exception e) when (UpdateTransfer.CanRetry(e)) { token.ThrowIfCancellationRequested(); }
+            try
+            {
+                delta = await FetchAsset(http, patch.Name(Version), patch.size, patch.Verify,
+                    progress, token, true, log).ConfigureAwait(false);
+            }
+            catch (Exception e) when (UpdateTransfer.CanRetry(e))
+            {
+                token.ThrowIfCancellationRequested();
+                log?.Write("fallback=full reason=patch-download-failed", error: e);
+            }
             if (delta != null)
             {
                 token.ThrowIfCancellationRequested();
                 try { prepare(delta); return; }
-                // Only a rejection before the helper is allowed to replace files can retry.
-                catch (InvalidDataException) { token.ThrowIfCancellationRequested(); }
+                catch (InvalidDataException e)
+                {
+                    token.ThrowIfCancellationRequested();
+                    log?.Write("fallback=full reason=patch-rejected", error: e);
+                }
             }
         }
-        var full = await Download(null).ConfigureAwait(false);
+        else log?.Write("fallback=full reason=no-compatible-patch-or-files");
+        token.ThrowIfCancellationRequested();
+        var full = await FetchAsset(http, Archive, size, VerifyZip, progress, token, false, log).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         prepare(full);
     }

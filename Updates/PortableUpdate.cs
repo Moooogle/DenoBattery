@@ -69,7 +69,7 @@ static class PortableUpdate
         }
     }
 
-    internal static void Install(string root, string work, Action launchAndConfirm)
+    internal static void Install(string root, string work, Action launchAndConfirm, HashSet<string>? changed = null)
     {
         CheckDirectory(root);
         string backup = Path.Combine(work, "backup");
@@ -80,6 +80,7 @@ static class PortableUpdate
         {
             foreach (string file in Files)
             {
+                if (changed != null && !changed.Contains(file)) continue;
                 string destination = Path.Combine(root, file);
                 string original = Path.Combine(backup, file);
                 if (File.Exists(destination))

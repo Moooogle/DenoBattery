@@ -103,13 +103,12 @@ static partial class UsbChecks
         var known = UsbProfiles.SharedInput("391D:1A37","usb:mouse",dragonfly)!;
         var df = DeviceReader.DragonflyTarget(known,dragonfly)!;
         var field08 = new DeviceReader.BatteryCaps {Report=8,Bits=8,Count=20};
-        check(df.Port == dragonfly[1] && df.InputId == known.Id && DeviceReader.DragonflyField(field08) &&
+        check(df.Passive && df.Port == dragonfly[1] && df.InputId == known.Id && DeviceReader.DragonflyField(field08) &&
             !DeviceReader.DragonflyField(field08 with {Report=0}) && !DeviceReader.DragonflyField(field08 with {Count=63}) &&
             DeviceReader.DragonflyTarget(vgnReceiver,dragonfly) == null &&
             DeviceReader.DragonflyTarget(known,dragonfly[..^1]) == null &&
             DeviceReader.DragonflyTarget(known,[..dragonfly,dragonfly[1] with {Input=64,Output=64}]) == null,
             "蜻蜓按产品名、组合接口与双向报告 08 长度选择，拒绝匿名、重复及不完整接口");
-        var dfRequest = Packet(21,8,2,0,0,0,0xf5);
         byte[] DfReply(byte level, byte flags=0)
         {
             var frame = Packet(21,8,2,0,flags,4,0,1,level);
@@ -117,11 +116,11 @@ static partial class UsbChecks
             return frame;
         }
         var bad = DfReply(69); bad[9]++;
-        check(Replay(df,(dfRequest,DfReply(69))) == 69 && Replay(df,(dfRequest,DfReply(0x80|46))) == 46 &&
-            Replay(df,(dfRequest,DfReply(0))) == null && Replay(df,(dfRequest,DfReply(101))) == null &&
-            Replay(df,(dfRequest,DfReply(69,16))) == null && Replay(df,(dfRequest,bad)) == null &&
-            Replay(df,(dfRequest,DfReply(69)[..20])) == null && Replay(df,(dfRequest,null)) == null,
-            "蜻蜓 21 字节状态模拟回放，充电位、离线、越界、截断、校验错误和无应答");
+        check(Replay(df,(null,DfReply(69))) == 69 && Replay(df,(null,DfReply(0x80|46))) == 46 &&
+            Replay(df,(null,DfReply(0))) == null && Replay(df,(null,DfReply(101))) == null &&
+            Replay(df,(null,DfReply(69,16))) == null && Replay(df,(null,bad)) == null &&
+            Replay(df,(null,DfReply(69)[..20])) == null && Replay(df,(null,null)) == null,
+            "蜻蜓 21 字节只听不写，状态模拟回放，充电位、离线、越界、截断、校验错误和无应答");
         const string apple = "05AC:024F";
         check(UsbProfiles.Match(apple,usb) == null && UsbProfiles.KeyboardReceiver(apple,usb) is
             {Kind:DeviceKind.Keyboard,Connection:Connection.Usb,Percent:null,Name:""} &&

@@ -1,5 +1,5 @@
 {
-  "version": "1.2.9",
-  "zh": "• 电乃面板不再置顶。普通窗口和无边框全屏游戏都能盖住它，回到桌面即可查看电量。",
-  "en": "• The panel now stays behind apps and borderless fullscreen games. Return to the desktop to see your battery levels."
+  "version": "1.2.10",
+  "zh": "• 新增 XInput 手柄电量，最多同时显示四只，按系统返回的档位提醒低电量。\n• 改善部分无线鼠标、键盘接收器识别和电量读取。\n• 后续更新可单独补齐缺失或损坏的文件，并可查看本地更新日志。",
+  "en": "• See battery levels and low warnings for up to four XInput gamepads.\n• Improved detection and battery readings for select mouse and keyboard receivers.\n• Future updates can repair individual files. View the local log in the update window."
 }

@@ -7,8 +7,8 @@
 1. 使用电乃现有 Cloudflare Pages 项目 `deno-updates-moooogle`，生产分支为 `main`。域名已写入客户端 `UpdateFeed.Host`，后续发版请保留这个地址。
 2. 同步修改 `DenoBattery.csproj` 的 Version 与 `Updates/notes.json` 的 version、zh、en。每次正式发版递增三段数字版本号。请勿用同版本号替换已分发的包。
 3. 在项目根目录执行 `python3 tools/release-update.py --github-repo DenoBattery`。脚本生成便携 ZIP 和 `release/updates-版本号/`，同时生成增量补丁，验证签名并逐文件对比还原结果。仅构建便携版可用 `python3 tools/package-win.py`。已还原依赖的机器可加 `--no-restore`。
-4. 完成 Windows 验收后，在 [Moooogle/DenoBattery](https://github.com/Moooogle/DenoBattery/releases) 创建对应提交的 `v版本号` Release，先存为草稿，上传该版本站点目录中的 `stable.txt`、ZIP 和全部 `.delta` 文件，核验后设为最新正式版。核对 GitHub 的文件大小和 SHA-256。推送源码本身不会发布桌面版或刷新官网。
-5. 复用第 3 步生成的同一份站点。确认清单、ZIP 和每个补丁与 GitHub 附件逐字节一致，核对 `_redirects` 中的下载目标。用已登录的 Wrangler 将本次核验过的完整站点目录部署到生产分支。部署前请检查目录中没有旧文件。也可在相同构建环境中加 `--publish` 重新构建并发布，环境变量 `WRANGLER` 可指定可执行文件绝对路径。
+4. 完成 Windows 验收后，在 [Moooogle/DenoBattery](https://github.com/Moooogle/DenoBattery/releases) 创建对应提交的 `v版本号` Release，先存为草稿，上传该版本站点目录中的 `stable.txt`、ZIP、全部 `.delta` 和 `.part` 文件，核验后设为最新正式版。核对 GitHub 的文件大小和 SHA-256。推送源码本身不会发布桌面版或刷新官网。
+5. 复用第 3 步生成的同一份站点。确认清单、ZIP、每个补丁及单文件修复包与 GitHub 附件逐字节一致，核对 `_redirects` 中的下载目标。用已登录的 Wrangler 将本次核验过的完整站点目录部署到生产分支。部署前请检查目录中没有旧文件。也可在相同构建环境中加 `--publish` 重新构建并发布，环境变量 `WRANGLER` 可指定可执行文件绝对路径。
 6. 发布后从官网点击下载，核对 `/download` 最终文件名、文件大小、SHA-256 和客户端对 `/stable.txt` 的签名验证结果，再用旧版检查一次。核对两站每个补丁的地址、大小和 SHA-256。官网常见问题也提供 [GitHub 备用入口](https://github.com/Moooogle/DenoBattery/releases/latest)。
 
 已有用户的站点请勿使用 `--metadata-only --publish`，它会用无下载包的初始基线替换整个站点。
@@ -17,9 +17,13 @@
 
 ## 增量更新与备用线路
 
-发布机在 `release/updates-旧版本号/` 中保留各正式版的原始 `stable.txt` 和对应 ZIP。脚本取最近三个支持增量更新的较低版本（从 1.2.0 起），分别生成直达新版本的 `Deno-旧版本号-to-新版本号-win-x64.delta`。没有可用历史版本时只提供 ZIP。历史清单或文件损坏时中止发布。切换构建机器时请一并迁移这些归档，不要使用重新编译的旧版本。
+发布机在 `release/updates-旧版本号/` 中保留各正式版的原始 `stable.txt` 和对应 ZIP。脚本取最近三个支持增量更新的较低版本（从 1.2.0 起），分别生成直达新版本的 `Deno-旧版本号-to-新版本号-win-x64.delta`。没有可用历史版本时仍提供 ZIP 和单文件修复包。历史清单或文件损坏时中止发布。切换构建机器时请一并迁移这些归档，不要使用重新编译的旧版本。
 
-1.1.x 客户端忽略清单中的 `patches`，仍下载完整 ZIP。1.2.0 起只选择来源版本精确匹配且小于整包的补丁。补丁无法下载、源文件有变化或还原校验失败时，临时进程在允许安装前退出，原程序改为下载完整包。用户取消不会触发重试。
+1.1.x 客户端忽略清单中的 `patches`，仍下载完整 ZIP。1.2.0 至 1.2.9 只选择来源版本精确匹配且小于整包的补丁。补丁无法下载、源文件有变化或还原校验失败时，临时进程在允许安装前退出，原程序改为下载完整包。用户取消不会触发重试。
+
+1.2.10 起，签名清单中的 `files` 必须完整覆盖发行文件白名单。每项包含原文件与 gzip 修复包的大小和 SHA-256，下载名为 `Deno-版本号-压缩内容摘要.part`。只有用户点击更新后才检查本机文件。原文件与目标一致时保留原件，DND1 补丁可用时按文件还原，无法还原的文件独立下载。无补丁或补丁下载失败时按目标摘要选择所需文件。修复包合计不小于整包、修复失败或安装前复验被拒绝时回退整包。临时进程复验清单、待替换文件及复用文件，并在旧程序退出后再次校验，只备份和替换有变化的文件。
+
+`%LOCALAPPDATA%\DenoBattery\update.log` 记录操作时间、版本、阶段、发行文件名、线路及已验收的下载字节数。查找 `source-unusable`、`use-files`、`fallback=full` 和 `installed` 可追踪异常源文件、补丁回退、整包回退及最终结果。日志达到 256 KiB 后保留一份 `.1` 归档，写入失败不影响更新。
 
 检查版本时并行访问 Pages 和 `https://gh-proxy.org/https://github.com/Moooogle/DenoBattery/releases/latest/download/stable.txt`。一份有效清单到达后，若版本不低于本机，最多再等另一站 1.5 秒，选取已验签的较新版本。两站均失败或只读到低于本机版本的清单时直连 GitHub。每条线路限时 12 秒，均失败后自动检查间隔缩短到 15 分钟。
 

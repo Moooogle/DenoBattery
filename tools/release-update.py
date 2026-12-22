@@ -1,7 +1,9 @@
 """Prepare a verified portable release. Publishing always requires --publish."""
 import argparse
 import base64
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 import xml.etree.ElementTree as ET
 
 from landing import render_landing
@@ -44,9 +47,19 @@ data = b'' if args.metadata_only else archive.read_bytes()
 deltas = list(release_deltas(root / 'release', version, data)) if data else []
 patches = [{'from': source, 'size': len(patch), 'sha256': hashlib.sha256(patch).hexdigest()}
            for source, name, patch in deltas]
+files, parts = [], {}
+if data:
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        for name in package.namelist():
+            raw = package.read(name)
+            packed = gzip.compress(raw, compresslevel=9, mtime=0)
+            digest = hashlib.sha256(packed).hexdigest()
+            files.append(dict(name=name, size=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
+                              packed=len(packed), digest=digest))
+            parts[f'Deno-{version}-{digest}.part'] = packed
 body = json.dumps(dict(product='DenoBattery-win-x64-v1', version=version,
                        size=len(data), sha256=hashlib.sha256(data).hexdigest() if data else '',
-                       mirror=args.github_repo, zh=notes['zh'], en=notes['en'], patches=patches),
+                       mirror=args.github_repo, zh=notes['zh'], en=notes['en'], patches=patches, files=files or None),
                   ensure_ascii=False, separators=(',', ':')).encode()
 signature = subprocess.check_output(['openssl', 'dgst', '-sha256', '-sign', key], input=body)
 signed = base64.b64encode(signature) + b'\n' + body
@@ -60,6 +73,8 @@ with tempfile.TemporaryDirectory(dir=root/'obj') as temp:
     (site/'404.html').write_text('Not found')
     if data:
         (site/archive.name).write_bytes(data)
+        for name, packed in parts.items():
+            (site/name).write_bytes(packed)
         for source, name, patch in deltas:
             (site/name).write_bytes(patch)
             print('Delta', name, len(patch), 'bytes', hashlib.sha256(patch).hexdigest(), flush=True)
@@ -70,17 +85,17 @@ with tempfile.TemporaryDirectory(dir=root/'obj') as temp:
                     '-m:1', '-p:UseSharedCompilation=false'], check=True)
     subprocess.run(['dotnet', 'tools/WidgetChecks/bin/Release/net10.0/WidgetChecks.dll',
                     '--release', str(archive.parent/version), str(site)], check=True)
-    for stale in dest.glob(f'Deno-*-to-{version}-win-x64.delta'):
+    for stale in [*dest.glob(f'Deno-*-to-{version}-win-x64.delta'), *dest.glob(f'Deno-{version}-*.part')]:
         if not (site/stale.name).exists():
             stale.unlink()
     for file in site.iterdir():
         shutil.copyfile(file, dest/file.name)
     print('Verified', dest, flush=True)
     if args.github_repo:
-        print('GitHub Release assets:', ' '.join(['stable.txt', archive.name, *(name for _, name, _ in deltas)]),
+        print('GitHub Release assets:', ' '.join(['stable.txt', archive.name, *(name for _, name, _ in deltas), *parts]),
               flush=True)
     if args.publish:
         wrangler = os.environ.get('WRANGLER', 'wrangler')
         subprocess.run([wrangler, 'pages', 'deploy', str(site), '--project-name', project, '--branch', 'main'],
-                       cwd=temp, check=True)
+                       cwd=root/'Updates'/'landing' if data else temp, check=True)
         print('Published to https://' + project + '.pages.dev/stable.txt')

@@ -12,17 +12,24 @@ static class UpdateChecks
             !UpdateFeed.Due(now-TimeSpan.TicksPerDay+1, now) && UpdateFeed.Due(now+100, now),
             "每日检查间隔、首次启动和系统时间回拨");
         using var key = RSA.Create(2048);
-        byte[] Sign(string version, byte[] data, string mirror = "", object[]? patches = null)
+        byte[] Sign(string version, byte[] data, string mirror = "", object[]? patches = null, object[]? files = null)
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new {
                 product = "DenoBattery-win-x64-v1", version, size = data.Length, zh = "新版", en = "New",
-                sha256 = Convert.ToHexStringLower(SHA256.HashData(data)), mirror, patches
+                sha256 = Convert.ToHexStringLower(SHA256.HashData(data)), mirror, patches, files
             });
             var signature = key.SignData(bytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             return System.Text.Encoding.ASCII.GetBytes(Convert.ToBase64String(signature) + "\n").Concat(bytes).ToArray();
         }
         var signed = Sign("999.10.0", [1,2,3]);
         var feed = UpdateFeed.Verify(signed, key);
+        var hash = Convert.ToHexStringLower(SHA256.HashData([42]));
+        object Entry(string name, int size = 1) => new { name, size, packed = 1, sha256 = hash, digest = hash };
+        var all = PortableUpdate.Files.Select(name => Entry(name)).ToArray();
+        foreach (var invalid in new[] { all[..^1], [..all, all[0]], [Entry("../bad"), ..all[1..]],
+            [Entry(PortableUpdate.Exe, PortableUpdate.MaxUnpacked), ..all[1..]] })
+            Reject<InvalidDataException>(() => UpdateFeed.Verify(Sign("999.10.0", [1], files: invalid), key),
+                "拒绝缺项、重复、越界路径或超出解压预算的单文件清单", check);
         check(feed.Available && !UpdateFeed.Verify(Sign("1.0.2", [1]), key).Available &&
             !UpdateFeed.Verify(Sign(UpdateFeed.Current.ToString(), [1]), key).Available, "只提供严格更新的版本");
         Reject<CryptographicException>(() => UpdateFeed.Verify(signed), "拒绝其它密钥的签名", check);
@@ -156,6 +163,15 @@ static class UpdateChecks
         try
         {
             string root = temp.FullName;
+            var log = new UpdateLog(UpdateFeed.Current, feed.Version, root);
+            string fileLog = Path.Combine(root, "update.log");
+            File.WriteAllText(fileLog, new string('x', 256 * 1024));
+            log.Write("repair-failed", root, new IOException(root));
+            string record = File.ReadAllText(fileLog);
+            check(File.Exists(fileLog + ".1") && record.Contains("IOException") && !record.Contains(root),
+                "更新日志自动轮换并排除路径和原始异常信息");
+            new UpdateLog(UpdateFeed.Current, feed.Version, fileLog).Write("unwritable");
+            check(File.ReadAllText(fileLog) == record, "日志无法写入时不影响更新");
             foreach (string path in new[] { "../evil", "/etc/evil", "DenoBattery.exe:alt", "unexpected.dll", PortableUpdate.Exe })
             {
                 using var data = new MemoryStream();
@@ -257,13 +273,35 @@ static class UpdateChecks
                     File.ReadAllBytes(Path.Combine(root, name)).SequenceEqual(File.ReadAllBytes(Path.Combine(reference, name)))),
                     $"{old.Version} → {feed.Version} 全部文件与签名 ZIP 一致"));
             }, http, old.Version).GetAwaiter().GetResult();
+            if (feed.files != null)
+            {
+                var broken = Path.Combine(temp.FullName, "缺少说明的副本");
+                var repair = Path.Combine(broken, ".deno-repair-test");
+                var folder = Path.Combine(repair, "new");
+                PortableUpdate.Unpack(old, File.ReadAllBytes(Path.Combine(source, old.Archive)), broken);
+                File.Delete(Path.Combine(broken, "QUICKSTART.txt"));
+                var log = new UpdateLog(old.Version, feed.Version, temp.FullName);
+                feed.DownloadAndPrepare(new TraceTransfer(), default,
+                    _ => throw new InvalidOperationException("Unexpected full package"), http, old.Version, broken,
+                    changes => {
+                        UpdateFeed.Stage(folder, changes);
+                        var changed = feed.VerifyStaged(broken, folder);
+                        PortableUpdate.Install(broken, repair, () => {}, changed);
+                    }, log).GetAwaiter().GetResult();
+                var lines = File.ReadAllLines(Path.Combine(temp.FullName, "update.log"));
+                check(lines.Count(l => l.Contains("download=file")) == 1 &&
+                    lines.Any(l => l.Contains("download=file") && l.Contains("file=QUICKSTART.txt")) &&
+                    PortableUpdate.Files.All(name => File.ReadAllBytes(Path.Combine(broken, name))
+                        .SequenceEqual(File.ReadAllBytes(Path.Combine(reference, name)))),
+                    "在线增量更新仅额外下载缺失的说明文档，全部文件与正式 ZIP 一致");
+            }
         }
         finally { temp.Delete(true); }
     }
 
     sealed class TraceTransfer : IProgress<UpdateProgress>
     {
-        public void Report(UpdateProgress p) => Console.WriteLine($"{p.Route} {(p.Delta ? "delta" : "zip")} {p.Percent}%");
+        public void Report(UpdateProgress p) => Console.WriteLine($"{p.Route} {p.File ?? (p.Delta ? "delta" : "zip")} {p.Percent}%");
     }
 
     internal static void Release(string directory, string site, Action<bool,string> check)
@@ -285,6 +323,7 @@ static class UpdateChecks
             PortableUpdate.Unpack(feed, File.ReadAllBytes(Path.Combine(site, feed.Archive)), temp.FullName);
             check(PortableUpdate.Files.All(name => File.ReadAllBytes(Path.Combine(directory, name))
                 .SequenceEqual(File.ReadAllBytes(Path.Combine(temp.FullName, name)))), "正式签名 ZIP 经客户端校验解压后逐字节一致");
+            FileUpdateChecks.Run(feed, site, temp.FullName, check);
             foreach (var patch in feed.Patches)
             {
                 var source = Path.Combine(Path.GetDirectoryName(directory)!, "updates-" + patch.from);

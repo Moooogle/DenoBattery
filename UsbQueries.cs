@@ -140,7 +140,8 @@ static partial class UsbQueries
                 return r?[4];
 
             case BatteryProtocol.DragonflyStatus:
-                r = await Ask(Frame(21,8,2,0,0,0,0xf5), b => b.Length == 21 && Starts(b,8,2,0) &&
+                // Only accept complete status frames already on the bus.
+                r = await Ask(null, b => b.Length == 21 && Starts(b,8,2,0) &&
                     (b[3] & 0x10) == 0 && b[4] == 4 && b[6] == 1 && Sum(b,10) == 255 &&
                     (b[7] & 127) is > 0 and <= 100);
                 return r == null ? null : r[7] & 127;
