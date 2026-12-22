@@ -53,6 +53,8 @@ readonly record struct UiText(bool English)
             ChargeBand.Full => English ? "Full" : "电量充足",
             _ => English ? "Connected" : "已连接"
         },
+        Connection.Receiver when d.ShowReceiver && d.Kind == DeviceKind.Keyboard && d.Name == "AULA S98" =>
+            English ? "2.4G · Fn+B for level" : "2.4G · Fn+B 看电量",
         Connection.Receiver when d.ShowReceiver => English ? "Receiver connected" : "接收器已连接",
         Connection.Dongle => English ? "Battery unsupported" : "暂不支持读取电量",
         Connection.Bluetooth => English ? "Bluetooth connected" : "蓝牙已连接",
@@ -73,6 +75,14 @@ readonly record struct UiText(bool English)
             : English ? "Battery unknown" : "暂无电量";
         if (device.Connection == Connection.Dongle && device.Percent == null && last == null)
             value = (English ? "USB receiver · " : "接收器已连接 · ") + value;
+        if (device is { Kind:DeviceKind.Keyboard, Connection:Connection.Receiver, ShowReceiver:true, Percent:null }
+            && last == null && UsbProfiles.HardwareId(device.Id) == "1A2C:7FFF")
+        {
+            if (device.Name == "AULA S98")
+                value = English ? "2.4G · Fn+B shows charge on F1–F10" : "2.4G · 按 Fn+B 查看 F1–F10 电量灯";
+            else if (device.Name.Length == 0)
+                value += English ? " · On AULA S98, press Fn+B for battery lights" : " · 若为狼蛛 S98，按 Fn+B 看电量灯";
+        }
         return $"{DeviceName(device)} · {value}";
     }
 

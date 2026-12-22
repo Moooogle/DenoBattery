@@ -32,7 +32,9 @@ static partial class UsbChecks
             !DeviceReader.LingbaoField(field with {Count=31}) && UsbProfiles.Match(lb.Code,[feature]) == null &&
             UsbProfiles.Match(lb.Code,[feature,companion,feature with {Feature=7}]) == null &&
             UsbProfiles.Match(lb.Code,[feature with {Product="Other"},companion]) == null &&
-            DeviceReader.CanPoll(lb,0) && !DeviceReader.CanPoll(lb,59999) && DeviceReader.CanPoll(lb,60000),
+            DeviceReader.CanPoll(lb,0) && !DeviceReader.LingbaoRefresh(lb,()=>false,0) &&
+            DeviceReader.CanPoll(lb,1500) && DeviceReader.LingbaoRefresh(lb,()=>true,1500) &&
+            !DeviceReader.CanPoll(lb,61499) && DeviceReader.CanPoll(lb,61500),
             "M536 仅接受唯一 Feature 0F、32 字节数据和精确接收器，限制刷新频率");
         var sample = Hex("0F 00 30 02 EC 01 10 4D 35 33 36 01 06 4C 58 11 11 01 41 00 FF 00 FF D0 00 0C 31 BE 00 5B 81 2C C8");
         var old = sample.ToArray(); old[4] = 0xeb;
@@ -46,7 +48,8 @@ static partial class UsbChecks
         var fakeFull = active.ToArray(); fakeFull[18]=100; fakeFull[19]=1;
         var wrong = active.ToArray(); wrong[7]=0;
         check(Read(sample) is {Percent:65,Online:false,Age:ReadingAge.Historical} &&
-            Read(active) is {Percent:65,Online:true} && Read(fakeFull).Percent == null &&
+            Read(active) is {Percent:65,Online:true} && Read(fakeFull) is {Percent:65,Age:ReadingAge.Historical} &&
+            DeviceReader.LingbaoSample(lb,()=>fakeFull,_=>true).Percent == null &&
             Read(wrong).Percent == null && Read(sample[..32]).Percent == null &&
             DeviceReader.LingbaoSample(lb,()=>wrong,_=>throw new Exception("unknown receiver")).Percent == null,
             "M536 公开 65% 陈旧帧只显示上次读数，模拟活动帧可用，充电占位和错误型号不产生电量");
@@ -65,6 +68,20 @@ static partial class UsbChecks
             !Target(lb.Code,[..complete,companion]).LingbaoLayout &&
             !Target(lb.Code,complete[..5]).LingbaoLayout,
             "灵豹冷启动需完整六集合，延迟响应只查询一次，拒绝错误身份、空回复和不完整布局");
+
+        var busy = active.ToArray(); busy[3] = 1;
+        var lbSequence = new Queue<byte[]?>([empty,Packet(33,15,1,0x30,0,1,1),busy,null,active]);
+        var delays = new List<int>();
+        int sent = 0;
+        var recovered = DeviceReader.LingbaoSample(cold,()=>lbSequence.Dequeue(),_=>++sent == 1,delays.Add);
+        check(recovered is {Percent:65,Age:ReadingAge.Current} && sent == 1 &&
+            lbSequence.Count == 0 && delays.SequenceEqual(new[]{100,100,100}),
+            "灵豹首次查询遇到回显、忙和短暂失败后恢复，三次重读只发一次查询");
+        var unrelated = active.ToArray(); unrelated[2]=0x31;
+        check(DeviceReader.LingbaoSample(lb,()=>active,_=>false) is {Percent:65,Age:ReadingAge.Historical} &&
+            DeviceReader.LingbaoSample(lb,()=>active,_=>true) is {Percent:65,Age:ReadingAge.Historical} &&
+            DeviceReader.LingbaoSample(lb,()=>busy,_=>true).Percent == null && Read(unrelated).Percent == null,
+            "灵豹查询未受理或重复样本仅保留上次电量，拒绝忙状态和其他命令");
 
         var keyboard = Port(0xff60,0x61,33);
         var sibling = new HidPort("hid&mi_04",0xff59,0x61,65,65,0);
@@ -103,24 +120,43 @@ static partial class UsbChecks
         var known = UsbProfiles.SharedInput("391D:1A37","usb:mouse",dragonfly)!;
         var df = DeviceReader.DragonflyTarget(known,dragonfly)!;
         var field08 = new DeviceReader.BatteryCaps {Report=8,Bits=8,Count=20};
-        check(df.Passive && df.Port == dragonfly[1] && df.InputId == known.Id && DeviceReader.DragonflyField(field08) &&
-            !DeviceReader.DragonflyField(field08 with {Report=0}) && !DeviceReader.DragonflyField(field08 with {Count=63}) &&
+        check(!df.Passive && df.Port == dragonfly[1] && df.InputId == known.Id && DeviceReader.DragonflyField(field08,21) &&
+            !DeviceReader.DragonflyField(field08 with {Report=0},21) && !DeviceReader.DragonflyField(field08 with {Count=63},21) &&
             DeviceReader.DragonflyTarget(vgnReceiver,dragonfly) == null &&
             DeviceReader.DragonflyTarget(known,dragonfly[..^1]) == null &&
             DeviceReader.DragonflyTarget(known,[..dragonfly,dragonfly[1] with {Input=64,Output=64}]) == null,
             "蜻蜓按产品名、组合接口与双向报告 08 长度选择，拒绝匿名、重复及不完整接口");
-        byte[] DfReply(byte level, byte flags=0)
+        foreach (int size in new[]{21,64})
         {
-            var frame = Packet(21,8,2,0,flags,4,0,1,level);
-            frame[9]=(byte)(255-frame.Sum(x=>(int)x));
-            return frame;
+            var ports = dragonfly.ToArray();
+            ports[1] = ports[1] with {Input=size,Output=size};
+            var target = DeviceReader.DragonflyTarget(known,ports)!;
+            var queryHello = Packet(size,8,0xfd,0,0xfa);
+            var queryStatus = Packet(size,8,2,0,0,0,0xf5);
+            // Synthetic, non-identifying handshake and status samples.
+            var hello = Packet(size,8,0xfd,0,1,2,3,4,5,6,0,1,0,14,0xd6);
+            byte[] ReplyStatus(byte level, byte flags=0, byte connected=1)
+            {
+                var frame = Packet(size,8,2,0,flags,4,0,connected,level);
+                frame[9]=(byte)(255-(frame.Sum(x=>(int)x)&255));
+                return frame;
+            }
+            int? ReadStatus(byte[]? reply) => Replay(target,(queryHello,hello),(queryStatus,reply));
+            var bad = ReplyStatus(69); bad[9]++;
+            var invalid = hello.ToArray(); invalid[13]++;
+            var echo = queryHello.ToArray();
+            var shortSize = hello.ToArray(); shortSize[12]=9; shortSize[13]+=5;
+            check(target.Port == ports[1] && DeviceReader.DragonflyField(field08 with {Count=(ushort)(size-1)},size) &&
+                ReadStatus(Packet(size,8,2,0,0,4,0,1,0x45,0,0xab)) == 69 && ReadStatus(ReplyStatus(0x80|46)) == 46 &&
+                Replay(target,(queryHello,invalid)) == null && Replay(target,(queryHello,null)) == null &&
+                Replay(target,(queryHello,echo)) == null && Replay(target,(queryHello,shortSize)) == null,
+                $"V HUB 蜻蜓 {size} 字节按本接口长度握手，确认有效回复后才查电量");
+            check(ReadStatus(ReplyStatus(0)) == null && ReadStatus(ReplyStatus(101)) == null &&
+                ReadStatus(ReplyStatus(69,16)) == null && ReadStatus(bad) == null &&
+                ReadStatus(ReplyStatus(69)[..^1]) == null && ReadStatus(null) == null &&
+                ReadStatus(ReplyStatus(69,0,0)) == null && ReadStatus(queryStatus) == null,
+                $"V HUB 蜻蜓 {size} 字节拒绝离线、越界、长帧、截断、回显及损坏的状态");
         }
-        var bad = DfReply(69); bad[9]++;
-        check(Replay(df,(null,DfReply(69))) == 69 && Replay(df,(null,DfReply(0x80|46))) == 46 &&
-            Replay(df,(null,DfReply(0))) == null && Replay(df,(null,DfReply(101))) == null &&
-            Replay(df,(null,DfReply(69,16))) == null && Replay(df,(null,bad)) == null &&
-            Replay(df,(null,DfReply(69)[..20])) == null && Replay(df,(null,null)) == null,
-            "蜻蜓 21 字节只听不写，状态模拟回放，充电位、离线、越界、截断、校验错误和无应答");
         const string apple = "05AC:024F";
         check(UsbProfiles.Match(apple,usb) == null && UsbProfiles.KeyboardReceiver(apple,usb) is
             {Kind:DeviceKind.Keyboard,Connection:Connection.Usb,Percent:null,Name:""} &&
@@ -137,8 +173,26 @@ static partial class UsbChecks
             UsbProfiles.Match("1A2C:7FFF",s98) == null &&
             HeadsetReader.ConnectedDevice(new(){Address=1,Name="AULA S98",Connected=1})?.Kind == DeviceKind.Keyboard,
             "S98 同布局只显示无线接收器，缺集合不猜，蓝牙按键盘识别");
+        var zh = UiText.For(Language.Chinese);
+        var en = UiText.For(Language.English);
+        const string id98 = @"usb:USB\VID_1A2C&PID_7FFF\sample";
+        var generic = UsbProfiles.SharedInput("1A2C:7FFF",id98,s98)!;
+        var named = UsbProfiles.SharedInput("1A2C:7FFF",id98,[s98[0] with {Product="AULA-S98"},..s98[1..]])!;
+        check(zh.ConnectionLabel(generic) == "接收器已连接" && zh.Description(generic).Contains("若为狼蛛") &&
+            named.Name == "AULA S98" && zh.Description(named).Contains("F1–F10") &&
+            en.ConnectionLabel(named)!.Contains("Fn+B") && !zh.Description(named with {Percent=37}).Contains("Fn+B"),
+            "S98 接收器提示键盘电量灯，共享编号不认定型号，有读数优先显示");
+        var classic = HeadsetReader.ConnectedDevice(new(){Name="AULA-S98 3.0",Address=9,Connected=1})!;
+        var btClassic = new BluetoothReadings();
+        btClassic.Observe("bt9",@"BTHENUM\DEV_000000000009",null,"AULA-S98 3.0",37);
+        List<BatteryDevice> knownBt = [classic];
+        btClassic.Apply(knownBt);
+        check(knownBt is [{Name:"AULA S98",Kind:DeviceKind.Keyboard,Percent:37}] &&
+            InputIdentity.WirelessKeyboard("AULA-S98Pro-1") == null &&
+            InputIdentity.WirelessKeyboard("AULA-S98 5.2 extra") == null,
+            "按原厂 3.0 配对名关联 Windows 电量，不匹配 S98 Pro 或相似名称");
         var bt = new BluetoothReadings();
-        bt.Observe("a",@"BTHLE\DEV_000000000001",DeviceKind.Keyboard,"AULA S98",null);
+        bt.Observe("a",@"BTHLE\DEV_000000000001",DeviceKind.Keyboard,"AULA-S98 5.2",null);
         bt.Observe("b",@"BTHLE\DEV_000000000002",DeviceKind.Keyboard,"AULA S98",0);
         bt.Observe("c",@"BTHLE\DEV_000000000003",null,"S98",null);
         bt.Observe("d",@"BTHENUM\DEV_000000000004",null,"AULA S98",null);

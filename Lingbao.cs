@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
 
 namespace DenoBattery;
 
@@ -10,6 +11,16 @@ static partial class DeviceReader
     static bool LingbaoIdentity(byte[] b) => b.Length == 33 && b[0] == 15 &&
         b.AsSpan(7,4).SequenceEqual("M536"u8) && b.AsSpan(13,2).SequenceEqual("LX"u8);
 
+    static bool LingbaoLevel(byte[] b) => LingbaoIdentity(b) && b[3] != 1 &&
+        b[19] == 0 && b[18] is > 0 and <= 100;
+
+    internal static bool LingbaoRefresh(UsbTarget target, Func<bool> send, long now)
+    {
+        if (!send()) return false;
+        lock (SlowPolls) SlowPolls[target.Port.Path] = now;
+        return true;
+    }
+
     internal static BatteryDevice LingbaoSample(UsbTarget target, Func<byte[]?> get, Func<byte[],bool> refresh, Action<int>? delay = null)
     {
         var missing = target.Reading(null);
@@ -17,19 +28,24 @@ static partial class DeviceReader
             !LingbaoIdentity(cached) && !(target.LingbaoLayout && EmptyCache(cached))) return missing;
         var query = new byte[33];
         query[0] = 15; query[1] = 1; query[2] = 0x30; query[4] = query[5] = 1;
-        if (!refresh(query)) return missing;
-        var sample = get();
-        // Give the receiver time to replace its old reply. Never re-send.
-        for (int i = 0; i < 3 && sample != null && (EmptyCache(sample) || sample.SequenceEqual(cached)); i++)
+        var last = LingbaoLevel(cached)
+            ? target.Reading(cached[18]) with { Age = ReadingAge.Historical } : missing;
+        if (!refresh(query)) return last;
+        // A busy reply or an echoed request can precede the actual status.
+        // Retry GET only, at the driver's 100 ms interval, never repeat SET.
+        for (int attempt = 0; attempt <= 3; attempt++)
         {
-            delay?.Invoke(40);
-            sample = get();
+            if (attempt > 0) delay?.Invoke(100);
+            var sample = get();
+            if (sample == null || EmptyCache(sample) || sample.SequenceEqual(query) ||
+                sample.SequenceEqual(cached) ||
+                (sample.Length == 33 && sample[0] == 15 && sample[2] == 0x30 && sample[3] == 1)) continue;
+            if (!LingbaoIdentity(sample) || sample[2] != 0x30) return missing;
+            if (!LingbaoLevel(sample)) return last;
+            bool live = sample[3] == 0 && sample[21] == 1;
+            return target.Reading(sample[18]) with {Age = live ? ReadingAge.Current : ReadingAge.Historical};
         }
-        if (sample == null || !LingbaoIdentity(sample) ||
-            sample[19] != 0 || sample[18] is 0 or > 100) return missing;
-        // A sleeping receiver can return the last valid sample indefinitely.
-        bool live = sample[3] == 0 && sample[21] == 1 && !sample.SequenceEqual(cached);
-        return target.Reading(sample[18]) with {Age = live ? ReadingAge.Current : ReadingAge.Historical};
+        return last;
     }
 
     internal static bool LingbaoField(BatteryCaps field) =>
@@ -54,7 +70,9 @@ static partial class DeviceReader
             buffer[0] = 15;
             return HidD_GetFeature(handle,buffer,buffer.Length) ? buffer : null;
         }
-        return LingbaoSample(target,Read,request => HidD_SetFeature(handle,request,request.Length),Thread.Sleep);
+        return LingbaoSample(target,Read,request => LingbaoRefresh(target,
+            () => HidD_SetFeature(handle,request,request.Length),
+            Stopwatch.GetTimestamp() / Math.Max(1L, Stopwatch.Frequency / 1000)),Thread.Sleep);
     }
 
     [DllImport("hid.dll",ExactSpelling = true)]

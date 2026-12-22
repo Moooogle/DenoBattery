@@ -68,7 +68,8 @@ static partial class DeviceReader
             }
             diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
                 $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
-                (code == null ? "  无电量协议 / no battery profile" : ""));
+                (code == null && !(id == "391D:1A37" && caps.UsagePage == 0xff04 && caps.Usage == 1)
+                    ? "  无电量协议 / no battery profile" : ""));
             if (code == null && !g2 && !shared && !inputIds.Contains(id)) continue;
             string? parent = UsbParent(path);
             if (code == null)

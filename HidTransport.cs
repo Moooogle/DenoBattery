@@ -23,7 +23,9 @@ static partial class DeviceReader
         lock (SlowPolls)
         {
             if (SlowPolls.TryGetValue(target.Port.Path, out long last) && now - last < interval) return false;
-            SlowPolls[target.Port.Path] = now;
+            // Lingbao reserves the interface in Busy, but the long cooldown
+            // starts only when Windows accepts its device-info request.
+            if (target.Profile.Protocol != BatteryProtocol.Lingbao) SlowPolls[target.Port.Path] = now;
             return true;
         }
     }
@@ -73,6 +75,7 @@ static partial class DeviceReader
         int deadline = target.Passive ? 6000 : shared || target is OmniTarget ||
             target.Profile.Protocol == BatteryProtocol.Hs6209 ? 4200 :
             target.Code == "3554:FA09" ? 3100 :
+            target.Profile.Protocol == BatteryProtocol.DragonflyStatus ? 2400 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
         return done == work ? await work : missed;
@@ -125,7 +128,7 @@ static partial class DeviceReader
                 try
                 {
                     if (handle.IsInvalid || device.Profile.Protocol == BatteryProtocol.DragonflyStatus &&
-                        !DragonflyReports(handle)) throw new IOException();
+                        !DragonflyReports(handle,port.Output)) throw new IOException();
                     stream = new FileStream(handle, listen ? FileAccess.Read : FileAccess.ReadWrite, 1, true);
                 }
                 catch { handle.Dispose(); throw; }

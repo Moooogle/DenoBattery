@@ -1,5 +1,5 @@
 {
-  "version": "1.2.10",
-  "zh": "• 新增 XInput 手柄电量，最多同时显示四只，按系统返回的档位提醒低电量。\n• 改善部分无线鼠标、键盘接收器识别和电量读取。\n• 后续更新可单独补齐缺失或损坏的文件，并可查看本地更新日志。",
-  "en": "• See battery levels and low warnings for up to four XInput gamepads.\n• Improved detection and battery readings for select mouse and keyboard receivers.\n• Future updates can repair individual files. View the local log in the update window."
+  "version": "1.2.11",
+  "zh": "• 新增 VGN 蜻蜓 F1 V2 Pro+ 接收器电量查询，自动匹配报告长度。\n• 修复灵豹接收器忙碌时可能漏读电量的问题。\n• 补充狼蛛 S98 蓝牙配对名识别。2.4G 模式可按 Fn+B 查看键盘电量灯。",
+  "en": "• Query the VGN Dragonfly F1 V2 Pro+ receiver using its actual report size.\n• Retry battery reads when a Lingbao receiver is busy.\n• Recognize both AULA S98 Bluetooth pairing names. On 2.4 GHz, press Fn+B to see the battery lights on the keyboard."
 }

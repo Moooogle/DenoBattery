@@ -24,7 +24,7 @@ record UsbProfile(BatteryProtocol Protocol, string Model, DeviceKind Kind = Devi
 record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listener = null, HidPort? ShortPort = null,
     string? InputId = null, bool StandardInput = false, bool LingbaoLayout = false)
 {
-    public bool Passive => Profile.Protocol is BatteryProtocol.DragonflyStatus or BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
+    public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
@@ -131,8 +131,9 @@ static partial class UsbProfiles
     // interface layout on one USB parent. This never selects a vendor query.
     internal static BatteryDevice? SharedInput(string code, string id, HidPort[] ports)
     {
-        // The 21-byte control collection cannot receive a 64-byte VHUB request.
-        if (code == "391D:1A37" && One(0,1,2,8) && One(1,0xff04,1,21,21) &&
+        // Validate the control collection independently of the FF60 sibling.
+        if (code == "391D:1A37" && One(0,1,2,8) &&
+            (One(1,0xff04,1,21,21) || One(1,0xff04,1,64,64)) &&
             One(1,0xff00,1,0,0,1032) && One(1,0xff00,1,0,0,6))
             return new(id,ports.Any(p => p.Product.Equals("Dragonfly F1 V2 Pro+",StringComparison.OrdinalIgnoreCase))
                 ? "VGN Dragonfly F1 V2 Pro+" : "",DeviceKind.Mouse,null,Connection.Dongle);

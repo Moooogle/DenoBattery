@@ -59,7 +59,8 @@ static class InputIdentity
         NormalizeProduct(product) switch
         {
             "acer okr232" or "okr232" or "acer okr232 keyboard" => "Acer OKR232",
-            "aula s98" or "aula s98 keyboard" or "aula s98 bt" or "aula s98 5.0" => "AULA S98",
+            "aula s98" or "aula s98 keyboard" or "aula s98 bt" or "aula s98 5.0" or
+            "aula-s98" or "aula-s98 3.0" or "aula-s98 5.2" or "aula s98 3.0" or "aula s98 5.2" => "AULA S98",
             "xiaomi mk71 pro" or "xiaomi mechanical keyboard mk71 pro" or "mk71 pro" => "Xiaomi MK71 Pro",
             _ => null
         };
