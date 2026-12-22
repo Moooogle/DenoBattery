@@ -82,6 +82,17 @@ static partial class UsbChecks
             DeviceReader.LingbaoSample(lb,()=>active,_=>true) is {Percent:65,Age:ReadingAge.Historical} &&
             DeviceReader.LingbaoSample(lb,()=>busy,_=>true).Percent == null && Read(unrelated).Percent == null,
             "灵豹查询未受理或重复样本仅保留上次电量，拒绝忙状态和其他命令");
+        var preflight = new Queue<byte[]?>([null,Packet(33,15,1,0x30,0,1,1),busy,old,active]);
+        delays.Clear();
+        sent = 0;
+        var recoveredAtOpen = DeviceReader.LingbaoSample(cold,()=>preflight.Dequeue(),
+            _=>preflight.Count == 1 && ++sent == 1,delays.Add);
+        check(recoveredAtOpen is {Percent:65,Age:ReadingAge.Current} && sent == 1 && preflight.Count == 0 &&
+            delays.SequenceEqual(new[]{100,100,100}) &&
+            DeviceReader.LingbaoSample(cold,()=>busy,_=>throw new Exception()).Percent == null &&
+            DeviceReader.LingbaoSample(cold,()=>null,_=>throw new Exception()).Percent == null &&
+            DeviceReader.LingbaoSample(cold,()=>unrelated,_=>false).Percent == null,
+            "灵豹首读失败、回显和忙状态只重读，核实身份再刷新，其他命令不作历史电量");
 
         var keyboard = Port(0xff60,0x61,33);
         var sibling = new HidPort("hid&mi_04",0xff59,0x61,65,65,0);
@@ -105,6 +116,51 @@ static partial class UsbChecks
             Replay(Target(aula.Code,keyboard),(status,sonix)) == 62,
             "X87 验证身份后取电量，AK980 优先原有查询，普通 SONiX 仍独立工作");
 
+        // Published AK820 MAX Plus capture (#2854). Add the Windows ID slot.
+        const string akName = "AJAZZ AK820MAX";
+        var akControl = keyboard with {Product=akName};
+        var akPeer = sibling with {Product=akName};
+        var ak820 = Target(aula.Code,akControl,akPeer);
+        var mainPage = Hex("00 55 10 18 00 00 00 00 00 00 00 00 92 45 0c 44 80 49 01 00 00 66 01 04 10 02 63 00 00 05 00 00 00");
+        var endPage = Hex("00 55 10 18 18 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 10 02 63 00 00 00 00 00 00");
+        var next = Packet(33,0,0xaa,16,24,24,0,0,1);
+        var zero = status.ToArray(); zero[8]=1; zero[32]++;
+        check(ak820.Port == akControl && Replay(ak820,(status,status),(hfd,mainPage),(next,endPage)) == 99 &&
+            Replay(ak820,(status,zero),(hfd,mainPage),(next,endPage)) == 99 &&
+            Replay(ak820,(status,sonix)) == 62 && Replay(ak820,(status,null),(hfd,mainPage),(next,mainPage)) == null &&
+            Replay(ak820,(status,null),(hfd,mainPage),(next,null)) == null &&
+            Replay(ak820,(status,null),(hfd,endPage)) == null,
+            "AK820MAX 原始双页回放读出 99%，原查询有效即停，回显和零值改读设备信息，拒绝错页和缺页");
+        byte[] Change(byte[] frame, int offset, byte value)
+        {
+            var copy = frame.ToArray(); copy[offset] = value; return copy;
+        }
+        check(UsbProfiles.Match(aula.Code,[akControl]) == null &&
+            UsbProfiles.Match(aula.Code,[akControl,akPeer,akPeer]) == null &&
+            UsbProfiles.Match(aula.Code,[akControl,akPeer with {Product="other"}]) == null &&
+            Replay(ak820,(status,null),(hfd,Change(mainPage,15,0x39))) == null &&
+            Replay(ak820,(status,null),(hfd,Change(mainPage,25,0))) == null &&
+            Replay(ak820,(status,null),(hfd,Change(mainPage,26,101))) == null,
+            "AK820MAX 必须匹配同机伴随接口、回包型号、无线模式和电量范围");
+        var longControl = ajazz.Port with {Input=65,Output=65};
+        var noise = longControl with {Path="hid&mi_04"};
+        var longAjazz = Target(aula.Code,noise,longControl);
+        var longRequest = Packet(65,0,0xaa,16,48,0,0,0,1);
+        // Public AK980 PRO reply prefix (#966), synthetic zero padding.
+        var longReply = Packet(65,Hex("00 55 10 30 00 00 00 01 00 40 00 00 0C 45 0C 39 80 01 03 FF FF 01 00 33 00 02 64 00"));
+        var report = new DeviceReader.BatteryCaps {Report=0,Bits=8,Count=64};
+        check(longAjazz.Port == longControl && Replay(longAjazz,(longRequest,longReply)) == 100 &&
+            Replay(longAjazz,(longRequest,Change(longReply,15,0x44))) == null &&
+            Replay(longAjazz,(longRequest,Change(longReply,25,0))) == null &&
+            Replay(longAjazz,(longRequest,longReply[..33])) == null &&
+            DeviceReader.ByteReport(report,0,65) && !DeviceReader.ByteReport(report,0,33) &&
+            !DeviceReader.ByteReport(report with {Report=1},0,65) &&
+            UsbProfiles.Match(aula.Code,[noise]) == null &&
+            UsbProfiles.Match(aula.Code,[longControl,ajazz.Port]) == null &&
+            UsbProfiles.Match(aula.Code,[longControl with {Product=""}]) == null &&
+            UsbProfiles.Match(aula.Code,[longControl,noise with {Product="other"}]) == null,
+            "AK980 PRO 65 字节只查 MI_03，按公开前缀读 100%，拒绝错型号、错模式、截断和重复接口");
+
         HidPort[] usb = [new("keys",1,6,9,2,65),new("macro",1,6,16,0,0),new("mouse",1,2,8,0,0),
             Port(0xff00,1,0,520),Port(0xff00,1,0,6),new("aux",0xff00,1,4,0,0)];
         HidPort[] vgn = [new("hid&mi_00",1,2,8,0,0),new("hid&mi_01",0xff04,1,21,21,0),
@@ -119,6 +175,24 @@ static partial class UsbChecks
         dragonfly[1] = dragonfly[1] with {Product="Dragonfly F1 V2 Pro+"};
         var known = UsbProfiles.SharedInput("391D:1A37","usb:mouse",dragonfly)!;
         var df = DeviceReader.DragonflyTarget(known,dragonfly)!;
+        foreach (var receiver in new[] {df,ak820})
+        {
+            var path = receiver with {Port=receiver.Port with {Path="wake-" + receiver.Code}};
+            check(DeviceReader.CanPoll(path,0) && DeviceReader.CanPoll(path,1500),
+                $"{receiver.Code} 接口打开失败不占用下一次唤醒重试");
+            DeviceReader.RecordRequest(path,1500);
+            check(!DeviceReader.CanPoll(path,26499) && DeviceReader.CanPoll(path,26500),
+                $"{receiver.Code} 受理请求后维持 25 秒间隔");
+        }
+        var paired = Target(aula.Code,akControl,akPeer,new("keys",1,6,9,2,0),
+            new("consumer",12,1,3,0,0),new("system",1,128,2,0,0),new("mouse",1,2,6,0,0),
+            new("multi",1,14,9,0,0),new("other",0xffff,1,4,0,0),new("aux",1,6,16,0,0));
+        var external = Session(paired,q=>q!.SequenceEqual(status) ? [status] :
+            q.SequenceEqual(hfd) ? [endPage,mainPage] : [mainPage,endPage]).Single();
+        var mixed = WidgetState.From([df.Reading(69),external,InputIdentity.BuiltIn],[]);
+        check(mixed.Rows is [{Kind:DeviceKind.Mouse,Percent:69},{Kind:DeviceKind.Keyboard,Percent:99}] &&
+            external.Name == akName && !external.ShowReceiver,
+            "九集合键盘候选回放过滤错页，独立显示鼠标与外接键盘电量，内置键盘不遮挡");
         var field08 = new DeviceReader.BatteryCaps {Report=8,Bits=8,Count=20};
         check(!df.Passive && df.Port == dragonfly[1] && df.InputId == known.Id && DeviceReader.DragonflyField(field08,21) &&
             !DeviceReader.DragonflyField(field08 with {Report=0},21) && !DeviceReader.DragonflyField(field08 with {Count=63},21) &&

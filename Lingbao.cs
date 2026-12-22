@@ -11,23 +11,33 @@ static partial class DeviceReader
     static bool LingbaoIdentity(byte[] b) => b.Length == 33 && b[0] == 15 &&
         b.AsSpan(7,4).SequenceEqual("M536"u8) && b.AsSpan(13,2).SequenceEqual("LX"u8);
 
-    static bool LingbaoLevel(byte[] b) => LingbaoIdentity(b) && b[3] != 1 &&
+    static bool LingbaoLevel(byte[] b) => LingbaoIdentity(b) && b[2] == 0x30 && b[3] is 0 or 2 &&
         b[19] == 0 && b[18] is > 0 and <= 100;
 
     internal static bool LingbaoRefresh(UsbTarget target, Func<bool> send, long now)
     {
         if (!send()) return false;
-        lock (SlowPolls) SlowPolls[target.Port.Path] = now;
+        RecordRequest(target,now);
         return true;
     }
 
     internal static BatteryDevice LingbaoSample(UsbTarget target, Func<byte[]?> get, Func<byte[],bool> refresh, Action<int>? delay = null)
     {
         var missing = target.Reading(null);
-        if (get() is not { } cached ||
-            !LingbaoIdentity(cached) && !(target.LingbaoLayout && EmptyCache(cached))) return missing;
         var query = new byte[33];
         query[0] = 15; query[1] = 1; query[2] = 0x30; query[4] = query[5] = 1;
+        bool Pending(byte[]? b) => b == null || b.SequenceEqual(query) ||
+            (b.Length == 33 && b[0] == 15 && b[2] == 0x30 && b[3] == 1);
+        // The first GET can already be busy or echo a pending driver
+        // request. Wait for identity before issuing any request of our own.
+        var cached = get();
+        for (int attempt = 0; attempt < 3 && Pending(cached); attempt++)
+        {
+            delay?.Invoke(100);
+            cached = get();
+        }
+        if (cached == null || Pending(cached) ||
+            !LingbaoIdentity(cached) && !(target.LingbaoLayout && EmptyCache(cached))) return missing;
         var last = LingbaoLevel(cached)
             ? target.Reading(cached[18]) with { Age = ReadingAge.Historical } : missing;
         if (!refresh(query)) return last;
@@ -37,9 +47,7 @@ static partial class DeviceReader
         {
             if (attempt > 0) delay?.Invoke(100);
             var sample = get();
-            if (sample == null || EmptyCache(sample) || sample.SequenceEqual(query) ||
-                sample.SequenceEqual(cached) ||
-                (sample.Length == 33 && sample[0] == 15 && sample[2] == 0x30 && sample[3] == 1)) continue;
+            if (sample == null || Pending(sample) || EmptyCache(sample) || sample.SequenceEqual(cached)) continue;
             if (!LingbaoIdentity(sample) || sample[2] != 0x30) return missing;
             if (!LingbaoLevel(sample)) return last;
             bool live = sample[3] == 0 && sample[21] == 1;

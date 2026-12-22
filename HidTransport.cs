@@ -10,6 +10,14 @@ static partial class DeviceReader
     // stack another poll on a blocked handle or wait indefinitely for a driver.
     static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string,long> SlowPolls = new(StringComparer.OrdinalIgnoreCase);
+    static bool DeferCooldown(UsbTarget target) => target.Profile.Protocol is
+        BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard or BatteryProtocol.DragonflyStatus;
+
+    internal static void RecordRequest(UsbTarget target, long now)
+    {
+        if (DeferCooldown(target))
+            lock (SlowPolls) SlowPolls[target.Port.Path] = now;
+    }
     internal static bool CanPoll(UsbTarget target, long now)
     {
         // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
@@ -23,9 +31,9 @@ static partial class DeviceReader
         lock (SlowPolls)
         {
             if (SlowPolls.TryGetValue(target.Port.Path, out long last) && now - last < interval) return false;
-            // Lingbao reserves the interface in Busy, but the long cooldown
-            // starts only when Windows accepts its device-info request.
-            if (target.Profile.Protocol != BatteryProtocol.Lingbao) SlowPolls[target.Port.Path] = now;
+            // Busy reserves the path during I/O. Failed opens must not
+            // consume the retry window on receivers that can be waking up.
+            if (!DeferCooldown(target)) SlowPolls[target.Port.Path] = now;
             return true;
         }
     }
@@ -95,6 +103,34 @@ static partial class DeviceReader
         }
     }
 
+    internal static bool ByteReport(BatteryCaps field, byte reportId, int size) =>
+        field.Report == reportId && field.Bits == 8 && field.Count == size - 1 && field.Range == 0 && field.Alias == 0;
+
+    // HIDP_CAPS reports the maximum length only. Verify the actual report
+    // ID and byte count in each direction before using vendor commands.
+    static bool VerifiedReports(SafeFileHandle handle, UsbTarget target)
+    {
+        var port = target.Port;
+        bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
+        if (!dragonfly && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
+            (target.Profile.Model == "AJAZZ AK820MAX" || port.Output == 65))) return true;
+        if (!HidD_GetPreparsedData(handle,out var data)) return false;
+        try
+        {
+            bool Report(int type)
+            {
+                ushort count = 1;
+                return HidP_GetValueCaps(type,out var field,ref count,data) == HidSuccess &&
+                    count == 1 && (dragonfly ? DragonflyField(field,port.Output) : ByteReport(field,0,port.Output));
+            }
+            return HidP_GetCaps(data,out var caps) == HidSuccess && caps.UsagePage == port.Page && caps.Usage == port.Usage &&
+                caps.InputLength == port.Input && caps.OutputLength == port.Output && caps.FeatureLength == 0 &&
+                caps.InputButtons == 0 && caps.InputValues == 1 && caps.OutputButtons == 0 && caps.OutputValues == 1 &&
+                Report(InputReport) && Report(1);
+        }
+        finally { HidD_FreePreparsedData(data); }
+    }
+
     sealed class HidChannel : IDisposable
     {
         readonly UsbTarget target;
@@ -127,8 +163,7 @@ static partial class DeviceReader
                 var handle = CreateFileW(port.Path, listen ? 0x80000000u : 0xc0000000u, 3, 0, 3, 0x40000000, 0);
                 try
                 {
-                    if (handle.IsInvalid || device.Profile.Protocol == BatteryProtocol.DragonflyStatus &&
-                        !DragonflyReports(handle,port.Output)) throw new IOException();
+                    if (handle.IsInvalid || !VerifiedReports(handle,device)) throw new IOException();
                     stream = new FileStream(handle, listen ? FileAccess.Read : FileAccess.ReadWrite, 1, true);
                 }
                 catch { handle.Dispose(); throw; }
@@ -205,7 +240,10 @@ static partial class DeviceReader
             try
             {
                 if (request != null && !target.Feature)
+                {
                     await stream!.WriteAsync(request, 0, request.Length, timeout.Token);
+                    RecordRequest(target,Stopwatch.GetTimestamp() / Math.Max(1L,Stopwatch.Frequency / 1000));
+                }
                 return await Receive(accept, timeout.Token);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return null; }

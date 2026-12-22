@@ -6,8 +6,8 @@ static partial class UsbQueries
     static async Task<int?> KeyboardStatus(UsbTarget d, Exchange send)
     {
         bool x87 = d.Profile.Model.Length == 0;
-        bool ajazz = d.Profile.Model == "AJAZZ AK980 PRO";
-        if (ajazz && await SonixStatus(send) is { } first) return first[4] == 0 ? null : first[4];
+        if (d.Profile.Model is "AJAZZ AK980 PRO" or "AJAZZ AK820MAX")
+            return await AjazzKeyboardStatus(d,send);
         var ask = Frame(33,0,0xaa,0x10,0x18);
         if (x87) ask[7] = 1;
         var page = await send(ask,b => b.Length == 33 && Starts(b,0,0x55,0x10,0x18,0),600);
@@ -18,9 +18,38 @@ static partial class UsbQueries
         }
         if (page == null || page[26] is 0 or > 100) return null;
         if (x87 && (page[5] != 0 || !page.AsSpan(21,5).SequenceEqual(new byte[]{2,0,5,0,2}))) return null;
-        if (ajazz && (page[5] != 0 || page[25] != 2 ||
-            !page.AsSpan(13,4).SequenceEqual(new byte[]{0x45,0x0c,0x39,0x80}))) return null;
         return page[26];
+    }
+
+    static async Task<int?> AjazzKeyboardStatus(UsbTarget d, Exchange send)
+    {
+        bool max = d.Profile.Model == "AJAZZ AK820MAX";
+        int size = d.Port.Output;
+        if (size == 33)
+        {
+            var legacy = await SonixStatus(send);
+            if (legacy != null && legacy[4] > 0) return legacy[4];
+            if (!max && legacy != null) return null;
+        }
+        else if (max || size != 65) return null;
+
+        // AK820 MAX echoes the old query with level zero. Its two 24-byte
+        // pages and the AK980 48-byte transaction use the same data offsets.
+        byte length = size == 65 ? (byte)48 : (byte)24;
+        byte pid = max ? (byte)0x44 : (byte)0x39;
+        var request = Frame(size,0,0xaa,0x10,length);
+        if (size == 65) request[7] = 1;
+        var info = await send(request, b => b.Length == size && Starts(b,0,0x55,0x10,length,0,0) &&
+            b[13] == 0x45 && b[14] == 0x0c && b[15] == pid && b[16] == 0x80 &&
+            b[25] == 2 && b[26] is > 0 and <= 100,500);
+        if (info == null) return null;
+        if (max)
+        {
+            var tail = await send(Frame(33,0,0xaa,0x10,24,24,0,0,1),
+                b => b.Length == 33 && Starts(b,0,0x55,0x10,24,24,0,0,1),500);
+            if (tail == null) return null;
+        }
+        return info[26];
     }
 
     // G-HUB 1.1.0.31 requests six keyboard status bytes at offset zero.

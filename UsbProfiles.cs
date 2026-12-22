@@ -266,6 +266,27 @@ static partial class UsbProfiles
         if (!Profiles.TryGetValue(code, out var profile)) return null;
         if (FixedHeadset(code, ports) != null) return null;
         if (profile.Protocol == BatteryProtocol.RogOmni) return OmniTarget.Match(code, profile, ports);
+        // FEFE receivers can have another FF60 collection on MI_04. It
+        // never carries the AJAZZ command stream, even if both are 65 B.
+        if (code == "0C45:FEFE")
+        {
+            var controls = ports.Where(p => p.Is(0xff60,0x61) && p.Interface(3)).ToArray();
+            if (controls.Length != 1 || controls[0].Feature != 0) return null;
+            var command = controls[0];
+            if (command.Product.Equals("AJAZZ AK980 PRO 2.4G", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!(command.Duplex(33) || command.Duplex(65)) || ports.Any(p => p.Is(0xff60,0x61) &&
+                    !p.Product.Equals(command.Product,StringComparison.OrdinalIgnoreCase))) return null;
+                return new(code,new(BatteryProtocol.HfdKeyboard,"AJAZZ AK980 PRO",DeviceKind.Keyboard),command);
+            }
+            if (command.Product.Equals("AJAZZ AK820MAX", StringComparison.OrdinalIgnoreCase) && command.Duplex(33))
+            {
+                var peers = ports.Where(p => p.Is(0xff59,0x61)).ToArray();
+                if (peers.Length != 1 || !peers[0].Interface(4) || !peers[0].Duplex(65) || peers[0].Feature != 0 ||
+                    !peers[0].Product.Equals(command.Product,StringComparison.OrdinalIgnoreCase)) return null;
+                return new(code,new(BatteryProtocol.HfdKeyboard,"AJAZZ AK820MAX",DeviceKind.Keyboard),command);
+            }
+        }
         // When the product string is unavailable, require both companion
         // collections on the same physical keyboard. Leave the model unnamed.
         bool unnamedKeyboard = code == "320F:5088" &&
@@ -368,7 +389,6 @@ static partial class UsbProfiles
                 "AULA F87PROV2D DONGLE" => "AULA F87ProV2",
                 "MINI 60 HE PRO DONGLE" => "AULA MINI 60 HE PRO",
                 "2.4G DONGLE" => "",
-                "AJAZZ AK980 PRO 2.4G" => "AJAZZ AK980 PRO",
                 _ => null
             };
             if (model != null) profile = new(BatteryProtocol.HfdKeyboard,model,DeviceKind.Keyboard);

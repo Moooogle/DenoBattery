@@ -64,6 +64,7 @@ sealed class FeedbackReport
         ("0C45:FEFE", "AULA F87PROV2") => "AULA F87ProV2",
         ("0C45:FEFE", "AULA MINI 60 HE PRO") => "AULA MINI 60 HE PRO",
         ("0C45:FEFE", "AJAZZ AK980 PRO") => "AJAZZ AK980 PRO",
+        ("0C45:FEFE", "AJAZZ AK820MAX") => "AJAZZ AK820MAX",
         ("1915:1025" or "B6A4:4001" or "3554:FA09" or "258A:010C", "AULA F99") => "AULA F99",
         ("B6A4:4001", "LB-M8") => "LB-M8",
         ("3554:FB35" or "3554:FB36", "AULA V3 PRO") => "AULA V3 Pro",

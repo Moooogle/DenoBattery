@@ -1,5 +1,3 @@
-using Microsoft.Win32.SafeHandles;
-
 namespace DenoBattery;
 
 static partial class DeviceReader
@@ -20,26 +18,7 @@ static partial class DeviceReader
     }
 
     internal static bool DragonflyField(BatteryCaps field, int size) =>
-        size is 21 or 64 && field.Report == 8 && field.Bits == 8 && field.Count == size - 1 && field.Range == 0 && field.Alias == 0;
-
-    static bool DragonflyReports(SafeFileHandle handle, int size)
-    {
-        if (!HidD_GetPreparsedData(handle,out var data)) return false;
-        try
-        {
-            bool Report(int type)
-            {
-                ushort count = 1;
-                return HidP_GetValueCaps(type,out var field,ref count,data) == HidSuccess &&
-                    count == 1 && DragonflyField(field,size);
-            }
-            return HidP_GetCaps(data,out var caps) == HidSuccess && caps.UsagePage == 0xff04 && caps.Usage == 1 &&
-                caps.InputLength == size && caps.OutputLength == size && caps.FeatureLength == 0 &&
-                caps.InputButtons == 0 && caps.InputValues == 1 && caps.OutputButtons == 0 && caps.OutputValues == 1 &&
-                Report(InputReport) && Report(1);
-        }
-        finally { HidD_FreePreparsedData(data); }
-    }
+        size is 21 or 64 && ByteReport(field,8,size);
 }
 
 static partial class UsbQueries
