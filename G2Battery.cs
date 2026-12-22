@@ -139,7 +139,7 @@ static class G2Battery
     static readonly Guid Rx = new("48090001-1a48-11e9-ab14-d663bd873d93");
     static readonly Guid Tx = new("48090002-1a48-11e9-ab14-d663bd873d93");
 
-    static async Task<T> Complete<T>(IAsyncOperation<T> operation, CancellationToken token)
+    internal static async Task<T> Complete<T>(IAsyncOperation<T> operation, CancellationToken token)
     {
         var ready = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         operation.Completed = (op, state) =>

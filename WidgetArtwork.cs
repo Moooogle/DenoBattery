@@ -178,7 +178,7 @@ static class WidgetArtwork
         {
             var device = state.Rows[i];
             int y = FirstRow + RowHeight * i;
-            bool low = device.Live && device.Percent is <= WidgetState.LowLimit;
+            bool low = device.Low;
             if (i > 0)
             {
                 p.Color = new SKColor(0xFFECE9F2);
@@ -192,7 +192,7 @@ static class WidgetArtwork
             {
                 float room = ValueX - NameX - note.MeasureText(status) - 12;
                 DrawStatusName(c, names, name, y, room, tips);
-                Label(c, note, status, ValueX, y, Muted, true);
+                Label(c, note, status, ValueX, y, low ? Low : device.Band.HasValue ? Ink : Muted, true);
                 continue;
             }
             string shown = Fit(names, name, NameWidth);

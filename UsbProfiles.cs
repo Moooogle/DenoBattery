@@ -10,7 +10,7 @@ enum BatteryProtocol
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
-    Hs6219, Lingbao, HfdKeyboard
+    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -22,7 +22,7 @@ record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feat
 
 record UsbProfile(BatteryProtocol Protocol, string Model, DeviceKind Kind = DeviceKind.Mouse, bool Cable = false);
 record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listener = null, HidPort? ShortPort = null,
-    string? InputId = null, bool StandardInput = false)
+    string? InputId = null, bool StandardInput = false, bool LingbaoLayout = false)
 {
     public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
@@ -34,7 +34,7 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
-        if (Profile.Protocol is BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
+        if (Profile.Protocol is BatteryProtocol.DragonflyStatus or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
             (Code == "0C45:FEFE" && Profile.Protocol == BatteryProtocol.Sonix))
             return new(Port.Path,name,Profile.Kind,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Code is "3554:FB35" or "3554:FB36")
@@ -349,6 +349,17 @@ static partial class UsbProfiles
         }
         if (matches.Length != 1) return null;
         var port = matches[0];
+        if (profile.Protocol == BatteryProtocol.Lingbao)
+        {
+            // Only the complete receiver layout on one physical USB parent can
+            // identify an empty cache immediately after re-enumeration.
+            bool exact = ports.Length == 6 &&
+                ports.Any(p => p.Is(1,2) && p.Input == 8 && p.Output == 0 && p.Feature == 0) &&
+                ports.Any(p => p.Is(1,6) && p.Input == 8 && p.Output == 0 && p.Feature == 0) &&
+                ports.Any(p => p.Is(12,1) && p.Input == 3 && p.Output == 0 && p.Feature == 0) &&
+                ports.Any(p => p.Is(1,0) && p.Input == 16 && p.Output == 0 && p.Feature == 0);
+            return new(code, profile, port, LingbaoLayout: exact);
+        }
         if (code == "0C45:FEFE" && port.Feature == 0)
         {
             string? model = port.Product.Trim().ToUpperInvariant() switch

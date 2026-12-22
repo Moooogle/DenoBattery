@@ -1,19 +1,21 @@
 namespace DenoBattery;
 
-enum DeviceKind { Mouse, Keyboard, Earbuds }
+enum DeviceKind { Mouse, Keyboard, Earbuds, Gamepad }
 
 enum Connection { Device, Receiver, Wired, Usb, BuiltIn, Dongle, Bluetooth }
 enum ReadingAge { Current, Recent, Historical }
 
 record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
     Connection Connection = Connection.Device, ReadingAge Age = ReadingAge.Current, bool Estimated = false,
-    bool ShowReceiver = false)
+    bool ShowReceiver = false, ChargeBand? Band = null)
 {
     public string Level(int value) => (Estimated ? "~" : "") + value + "%";
+    public bool HasReading => Percent.HasValue || Band.HasValue;
+    public bool Low => Live && (Percent <= WidgetState.LowLimit || Band is ChargeBand.Empty or ChargeBand.Low);
     public bool Live => Age != ReadingAge.Historical;
     public bool ConnectionOnly => Connection is Connection.Wired or Connection.Usb or Connection.BuiltIn;
     public bool Online => Id.Length != 0 && (Connection == Connection.Bluetooth && Age == ReadingAge.Current ||
-        Kind == DeviceKind.Earbuds && Connection == Connection.Device ||
+        (Kind is DeviceKind.Earbuds or DeviceKind.Gamepad) && Connection == Connection.Device ||
         ConnectionOnly || Live && Percent.HasValue);
 }
 
@@ -36,7 +38,8 @@ sealed class ReadingHistory
         List<BatteryDevice> result = [];
         foreach (var d in raw)
         {
-            if (d.Percent is >= 0 and <= 100 && d.Age == ReadingAge.Current)
+            if (d.Kind == DeviceKind.Gamepad) result.Add(d);
+            else if (d.Percent is >= 0 and <= 100 && d.Age == ReadingAge.Current)
             {
                 samples[d.Id] = (d, now);
                 result.Add(d);

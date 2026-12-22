@@ -46,6 +46,7 @@ if (args is ["--landing", var landingDir])
 }
 UsbChecks.Run(Check);
 InputChecks.Run(Check);
+GamepadChecks.Run(Check);
 FeedbackChecks.Run(Check);
 UpdateChecks.Run(Check);
 var scratch = Directory.CreateTempSubdirectory("DenoLaunch-");

@@ -8,7 +8,7 @@ static class DeviceStickers
 {
     const int Side = 32, Scale = 4;
     const uint Outline = 0xFF655387, Paper = 0xFFFFFFFF;
-    // At most six immutable images, shared by the panel and the preview renderer.
+    // At most eight immutable images, shared by the panel and the preview renderer.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(DeviceKind Kind, bool Low), SKImage> images = new();
 
     public static void Draw(SKCanvas canvas, DeviceKind kind, int x, int y, bool low)
@@ -36,6 +36,9 @@ static class DeviceStickers
             case DeviceKind.Keyboard:
                 c.Scale(.94f, .94f, 16, 16);
                 Keyboard(c, p, accent);
+                break;
+            case DeviceKind.Gamepad:
+                Gamepad(c, p, accent);
                 break;
             case DeviceKind.Earbuds:
                 Headphones(c, p, accent);
@@ -83,6 +86,18 @@ static class DeviceStickers
         p.StrokeWidth = stroke;
         c.DrawPath(path, p);
         p.Style = SKPaintStyle.Fill;
+    }
+
+    static void Gamepad(SKCanvas c, SKPaint p, uint accent)
+    {
+        using var body = SKPath.ParseSvgPathData("M6 12 Q7 7 12 8 Q16 9 20 8 Q25 7 26 12 L28 21 C28.5 26 25 27 22 23 L19 20 H13 L10 23 C7 27 3.5 26 4 21 Z");
+        Cutout(c, p, body);
+        Shade(c, p, body, 0xFFE7DFFF, accent);
+        Detail(c, p, "M7 14 Q7 8 12 9 Q16 10 20 9 Q25 8 25 14 Q25 18 21 18 H11 Q7 18 7 14", Paper);
+        Detail(c, p, "M9 13.6 H14 M11.5 11.1 V16.1", Outline, 1.9f);
+        p.Color = new SKColor(accent);
+        c.DrawCircle(19.3f, 14.7f, 1.45f, p);
+        c.DrawCircle(22.3f, 12.1f, 1.45f, p);
     }
 
     static void Mouse(SKCanvas c, SKPaint p, uint accent)

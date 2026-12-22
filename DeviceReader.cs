@@ -26,11 +26,14 @@ static partial class DeviceReader
     public static async Task<BatteryDevice[]> ScanAsync(Action<string> diagnostic, bool usbOnly = true)
     {
         var compositeIds = new HashSet<string>();
-        var devices = ReadInputs(diagnostic, usbOnly, compositeIds);
+        var bluetooth = new BluetoothReadings();
+        var devices = ReadInputs(diagnostic, usbOnly, compositeIds, bluetooth);
+        if (!usbOnly) await BluetoothBatteryService.Fill(devices, bluetooth.MissingBatteries(), BluetoothBatteryService.Read);
         BatteryDevice[] Finish()
         {
             if (!usbOnly)
             {
+                Gamepads.AddConnected(devices);
                 G2Battery.AddAudioFallback(devices,DeviceIds("USB"));
                 G2Battery.Refresh(devices,diagnostic);
             }
@@ -109,6 +112,16 @@ static partial class DeviceReader
             RemoveInputFallback(devices,group.Key);
             devices.Add(device);
             candidates[id] = device;
+        }
+        // Prefer a standard battery field. Keep the connection row on any
+        // mismatch and never send a padded request to the FF60 sibling.
+        foreach (var group in sharedPorts.Where(x => x.Code == "391D:1A37")
+            .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
+        {
+            string id = "usb:" + group.Key;
+            if (candidates.TryGetValue(id,out var mouse) &&
+                !standard.Any(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase)) &&
+                DragonflyTarget(mouse, group.Select(x=>x.Port).ToArray()) is { } target) targets.Add(target);
         }
         foreach (var group in standard.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
             if (candidates.TryGetValue("usb:" + group.Key, out var input) &&
@@ -231,10 +244,9 @@ static partial class DeviceReader
         return false;
     }
 
-    private static List<BatteryDevice> ReadInputs(Action<string> diagnostic, bool usbOnly, HashSet<string> compositeIds)
+    private static List<BatteryDevice> ReadInputs(Action<string> diagnostic, bool usbOnly, HashSet<string> compositeIds, BluetoothReadings readings)
     {
         bool mobile = PowerDeterminePlatformRole() == 2; // PlatformRoleMobile
-        var readings = new BluetoothReadings();
         var inputs = new Dictionary<string, PhysicalInput>(StringComparer.OrdinalIgnoreCase);
         // Legacy PS/2 keyboards are ACPI keyboard-class nodes, outside the HID enumerator.
         var ids = DeviceIds("HID").AsEnumerable();
@@ -402,6 +414,10 @@ static partial class DeviceReader
         [FieldOffset(4)] public ushort InputLength;
         [FieldOffset(6)] public ushort OutputLength;
         [FieldOffset(8)] public ushort FeatureLength;
+        [FieldOffset(46)] public ushort InputButtons;
+        [FieldOffset(48)] public ushort InputValues;
+        [FieldOffset(52)] public ushort OutputButtons;
+        [FieldOffset(54)] public ushort OutputValues;
         [FieldOffset(58)] public ushort FeatureButtons;
         [FieldOffset(60)] public ushort FeatureValues;
     }

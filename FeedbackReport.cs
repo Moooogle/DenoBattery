@@ -97,11 +97,11 @@ sealed class FeedbackReport
         var rows = WidgetState.From(devices, []).Rows;
         foreach (var d in devices)
         {
-            var selected = rows.FirstOrDefault(row => row.Kind == d.Kind);
+            var selected = rows.FirstOrDefault(row => row.Kind == d.Kind && (d.Kind != DeviceKind.Gamepad || row.Id == d.Id));
             string status = selected?.Id == d.Id ? "panel" : selected == null ? "hidden" : "lower-priority";
             string code = UsbProfiles.HardwareId(d.Id) ?? "-";
             string model = UsbProfiles.RazerModel(code) ?? VerifiedModel(code, d.Name) ?? InputIdentity.KnownModel(d.Name) ?? "-";
-            lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {d.Percent?.ToString() ?? "-"} model={model}");
+            lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {d.Percent?.ToString() ?? d.Band?.ToString() ?? "-"} model={model}");
         }
         foreach (var row in rows.Where(d => d.Id.Length == 0)) lines.Add($"empty {row.Kind}");
         lines.AddRange(trace.Where(line => line.Length <= 200 && TracePattern.IsMatch(line)));

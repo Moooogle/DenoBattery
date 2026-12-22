@@ -33,6 +33,8 @@ readonly record struct UiText(bool English)
     public string DeviceName(BatteryDevice device) =>
         !string.IsNullOrWhiteSpace(device.Name) ? device.Name : device.Kind switch
         {
+            DeviceKind.Gamepad => (English ? "Gamepad" : "手柄") +
+                (device.Id.StartsWith("xinput:", StringComparison.Ordinal) ? " " + device.Id.Substring(7) : ""),
             DeviceKind.Mouse => English ? "Mouse" : "鼠标",
             DeviceKind.Keyboard => English ? "Keyboard" : "键盘",
             _ => English ? "Headset" : "耳机"
@@ -43,6 +45,14 @@ readonly record struct UiText(bool English)
     public string Last => English ? "Last" : "上次";
     public string? ConnectionLabel(BatteryDevice d) => d.Connection switch
     {
+        Connection.Device when d.Kind == DeviceKind.Gamepad => d.Band switch
+        {
+            ChargeBand.Empty => English ? "Empty" : "电量耗尽",
+            ChargeBand.Low => English ? "Low" : "电量低",
+            ChargeBand.Medium => English ? "Medium" : "电量中等",
+            ChargeBand.Full => English ? "Full" : "电量充足",
+            _ => English ? "Connected" : "已连接"
+        },
         Connection.Receiver when d.ShowReceiver => English ? "Receiver connected" : "接收器已连接",
         Connection.Dongle => English ? "Battery unsupported" : "暂不支持读取电量",
         Connection.Bluetooth => English ? "Bluetooth connected" : "蓝牙已连接",

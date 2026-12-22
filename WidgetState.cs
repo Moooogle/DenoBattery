@@ -10,6 +10,7 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
     public static WidgetState From(BatteryDevice[] devices, BatteryDevice[] previous)
     {
         var rows = ((DeviceKind[])Enum.GetValues(typeof(DeviceKind)))
+            .Where(kind => kind != DeviceKind.Gamepad)
             .Where(kind => kind != DeviceKind.Earbuds || devices.Any(d => d.Kind == kind &&
                 (d.Connection != Connection.Receiver || d.Percent.HasValue || d.ShowReceiver)))
             .Select(kind => devices.Where(d => d.Kind == kind)
@@ -20,10 +21,12 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
                 .ThenBy(d => d.Connection == Connection.BuiltIn).ThenBy(d => !d.Online)
                 .ThenBy(d => d.Name.Length == 0).ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault()
-            ?? new BatteryDevice("", "", kind, null)).ToArray();
+            ?? new BatteryDevice("", "", kind, null))
+            .Concat(devices.Where(d => d.Kind == DeviceKind.Gamepad && d.Online)
+                .OrderBy(d => d.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
         // Only a new reading for the same device can count as recovery.
-        var mood = rows.Any(d => d.Live && d.Percent <= LowLimit) ? Mood.Low
-            : rows.All(d => !d.Live || d.Percent == null) ? Mood.Unknown
+        var mood = rows.Any(d => d.Low) ? Mood.Low
+            : rows.All(d => !d.Live || !d.HasReading) ? Mood.Unknown
             : rows.Any(d => d.Age == ReadingAge.Current && d.Percent > LowLimit && previous.Any(old =>
                 old.Id.Equals(d.Id, StringComparison.OrdinalIgnoreCase) && old.Percent <= LowLimit))
               ? Mood.Recovered : Mood.Normal;

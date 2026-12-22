@@ -11,6 +11,7 @@ sealed class BluetoothReadings
         public InputFunctions Categories;
         public int? Level;
         public string? Address;
+        public bool LowEnergy, Ambiguous;
     }
 
     private readonly Dictionary<string, Entry> entries = new(StringComparer.OrdinalIgnoreCase);
@@ -24,7 +25,12 @@ sealed class BluetoothReadings
         else item.Functions |= InputIdentity.Function(kind);
         if (level is >= 0 and <= 100) item.Level ??= level;
         string? address = Address(nodeId);
-        if (address != null) item.Address = address;
+        if (address != null)
+        {
+            item.Ambiguous |= item.Address != null && item.Address != address;
+            item.Address = address;
+            item.LowEnergy |= nodeId.StartsWith(@"BTHLE\DEV_",StringComparison.OrdinalIgnoreCase);
+        }
         if (name.Length > 0 && (item.Name.Length == 0 || address != null)) item.Name = name;
     }
 
@@ -36,6 +42,19 @@ sealed class BluetoothReadings
         if (id.Length < start + 12 || (id.Length > start + 12 && id[start + 12] != '\\')) return null;
         string hex = id.Substring(start, 12);
         return hex.All(Uri.IsHexDigit) ? hex.ToUpperInvariant() : null;
+    }
+
+    internal IEnumerable<(string Id, ulong Address)> MissingBatteries()
+    {
+        foreach (var pair in entries)
+        {
+            var item = pair.Value;
+            if (item.LowEnergy && !item.Ambiguous && item.Level == null && item.Address != null &&
+                InputIdentity.WirelessKeyboard(item.Name) == "AULA S98" &&
+                (item.Categories | item.Functions) is InputFunctions.None or InputFunctions.Keyboard &&
+                Convert.ToUInt64(item.Address,16) is ulong address && address != 0)
+                yield return (pair.Key, address);
+        }
     }
 
     public void Apply(List<BatteryDevice> devices)

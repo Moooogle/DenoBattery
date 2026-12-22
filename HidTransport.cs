@@ -16,7 +16,7 @@ static partial class DeviceReader
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
             target.Profile.Protocol == BatteryProtocol.Lingbao ? 60_000 :
             target.Code == "3554:FA09" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
-                or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 ||
+                or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 or BatteryProtocol.DragonflyStatus ||
             target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
@@ -124,7 +124,8 @@ static partial class DeviceReader
                 var handle = CreateFileW(port.Path, listen ? 0x80000000u : 0xc0000000u, 3, 0, 3, 0x40000000, 0);
                 try
                 {
-                    if (handle.IsInvalid) throw new IOException();
+                    if (handle.IsInvalid || device.Profile.Protocol == BatteryProtocol.DragonflyStatus &&
+                        !DragonflyReports(handle)) throw new IOException();
                     stream = new FileStream(handle, listen ? FileAccess.Read : FileAccess.ReadWrite, 1, true);
                 }
                 catch { handle.Dispose(); throw; }

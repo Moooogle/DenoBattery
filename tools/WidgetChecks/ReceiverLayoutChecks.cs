@@ -51,6 +51,21 @@ static partial class UsbChecks
             DeviceReader.LingbaoSample(lb,()=>wrong,_=>throw new Exception("unknown receiver")).Percent == null,
             "M536 公开 65% 陈旧帧只显示上次读数，模拟活动帧可用，充电占位和错误型号不产生电量");
 
+        HidPort[] complete = [feature,companion,new("mouse",1,2,8,0,0),new("keys",1,6,8,0,0),
+            new("media",12,1,3,0,0),new("other",1,0,16,0,0)];
+        var cold = Target(lb.Code, complete);
+        var empty = new byte[33];
+        int requests = 0, reads = 0;
+        var start = DeviceReader.LingbaoSample(cold,()=>++reads <= 2 ? empty : active,
+            q=>++requests == 1 && q.SequenceEqual(Packet(33,15,1,0x30,0,1,1)));
+        check(start is {Percent:65,Online:true} && reads == 3 && requests == 1 &&
+            DeviceReader.LingbaoSample(cold,()=>empty,_=>true).Percent == null &&
+            DeviceReader.LingbaoSample(lb,()=>empty,_=>throw new Exception()).Percent == null &&
+            DeviceReader.LingbaoSample(cold,()=>wrong,_=>throw new Exception()).Percent == null &&
+            !Target(lb.Code,[..complete,companion]).LingbaoLayout &&
+            !Target(lb.Code,complete[..5]).LingbaoLayout,
+            "灵豹冷启动需完整六集合，延迟响应只查询一次，拒绝错误身份、空回复和不完整布局");
+
         var keyboard = Port(0xff60,0x61,33);
         var sibling = new HidPort("hid&mi_04",0xff59,0x61,65,65,0);
         var aula = Target("0C45:FEFE",keyboard with {Product="MINI 60 HE Pro Dongle"},sibling);
@@ -83,6 +98,30 @@ static partial class UsbChecks
             UsbProfiles.Match("391D:1A37",vgn) == null &&
             UsbProfiles.SharedInput("391D:1A37","usb:mouse",vgn[1..]) == null,
             "VGN 21 字节控制接口只显示接收器，独立键盘保留，不向其他 64 字节接口发送查询");
+        HidPort[] dragonfly = [..vgn,new("hid&mi_01",0xff01,1,0,0,8),new("hid&mi_01",0xff02,1,4,0,0)];
+        dragonfly[1] = dragonfly[1] with {Product="Dragonfly F1 V2 Pro+"};
+        var known = UsbProfiles.SharedInput("391D:1A37","usb:mouse",dragonfly)!;
+        var df = DeviceReader.DragonflyTarget(known,dragonfly)!;
+        var field08 = new DeviceReader.BatteryCaps {Report=8,Bits=8,Count=20};
+        check(df.Port == dragonfly[1] && df.InputId == known.Id && DeviceReader.DragonflyField(field08) &&
+            !DeviceReader.DragonflyField(field08 with {Report=0}) && !DeviceReader.DragonflyField(field08 with {Count=63}) &&
+            DeviceReader.DragonflyTarget(vgnReceiver,dragonfly) == null &&
+            DeviceReader.DragonflyTarget(known,dragonfly[..^1]) == null &&
+            DeviceReader.DragonflyTarget(known,[..dragonfly,dragonfly[1] with {Input=64,Output=64}]) == null,
+            "蜻蜓按产品名、组合接口与双向报告 08 长度选择，拒绝匿名、重复及不完整接口");
+        var dfRequest = Packet(21,8,2,0,0,0,0xf5);
+        byte[] DfReply(byte level, byte flags=0)
+        {
+            var frame = Packet(21,8,2,0,flags,4,0,1,level);
+            frame[9]=(byte)(255-frame.Sum(x=>(int)x));
+            return frame;
+        }
+        var bad = DfReply(69); bad[9]++;
+        check(Replay(df,(dfRequest,DfReply(69))) == 69 && Replay(df,(dfRequest,DfReply(0x80|46))) == 46 &&
+            Replay(df,(dfRequest,DfReply(0))) == null && Replay(df,(dfRequest,DfReply(101))) == null &&
+            Replay(df,(dfRequest,DfReply(69,16))) == null && Replay(df,(dfRequest,bad)) == null &&
+            Replay(df,(dfRequest,DfReply(69)[..20])) == null && Replay(df,(dfRequest,null)) == null,
+            "蜻蜓 21 字节状态模拟回放，充电位、离线、越界、截断、校验错误和无应答");
         const string apple = "05AC:024F";
         check(UsbProfiles.Match(apple,usb) == null && UsbProfiles.KeyboardReceiver(apple,usb) is
             {Kind:DeviceKind.Keyboard,Connection:Connection.Usb,Percent:null,Name:""} &&
@@ -99,5 +138,20 @@ static partial class UsbChecks
             UsbProfiles.Match("1A2C:7FFF",s98) == null &&
             HeadsetReader.ConnectedDevice(new(){Address=1,Name="AULA S98",Connected=1})?.Kind == DeviceKind.Keyboard,
             "S98 同布局只显示无线接收器，缺集合不猜，蓝牙按键盘识别");
+        var bt = new BluetoothReadings();
+        bt.Observe("a",@"BTHLE\DEV_000000000001",DeviceKind.Keyboard,"AULA S98",null);
+        bt.Observe("b",@"BTHLE\DEV_000000000002",DeviceKind.Keyboard,"AULA S98",0);
+        bt.Observe("c",@"BTHLE\DEV_000000000003",null,"S98",null);
+        bt.Observe("d",@"BTHENUM\DEV_000000000004",null,"AULA S98",null);
+        bt.Observe("e",@"BTHLE\DEV_000000000005",null,"AULA S98",null);
+        bt.Observe("e",@"BTHLE\DEV_000000000006",null,"AULA S98",null);
+        var devices = new List<BatteryDevice>();
+        bt.Apply(devices);
+        BluetoothBatteryService.Fill(devices,bt.MissingBatteries(),address =>
+            address == 1 ? Task.FromResult(BluetoothBatteryService.Parse([53])) : throw new Exception()).GetAwaiter().GetResult();
+        check(devices is [{Percent:0},{Id:"a",Percent:53,Connection:Connection.Bluetooth}] &&
+            BluetoothBatteryService.Parse([0]) == 0 && BluetoothBatteryService.Parse([100]) == 100 &&
+            BluetoothBatteryService.Parse([101]) == null && BluetoothBatteryService.Parse([52,0]) == null,
+            "S98 仅在明确的低功耗蓝牙地址缺少属性时补读标准服务，保留真实零值并拒绝混合身份");
     }
 }
