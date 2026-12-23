@@ -28,12 +28,16 @@ static partial class DeviceReader
             target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
+        // Standard snapshots and vendor status reads can share a collection.
+        // Rate-limit them independently, while Busy still locks the real path.
+        string key = target.Profile.Protocol == BatteryProtocol.StandardHid
+            ? "standard:" + target.Port.Path : target.Port.Path;
         lock (SlowPolls)
         {
-            if (SlowPolls.TryGetValue(target.Port.Path, out long last) && now - last < interval) return false;
+            if (SlowPolls.TryGetValue(key, out long last) && now - last < interval) return false;
             // Busy reserves the path during I/O. Failed opens must not
             // consume the retry window on receivers that can be waking up.
-            if (!DeferCooldown(target)) SlowPolls[target.Port.Path] = now;
+            if (!DeferCooldown(target)) SlowPolls[key] = now;
             return true;
         }
     }
@@ -44,10 +48,12 @@ static partial class DeviceReader
         try { return new HidChannel(target with { Port = target.ShortPort, ShortPort = null }); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
-    static async Task<BatteryDevice[]> PollBounded(UsbTarget target)
+    internal readonly record struct PollResult(BatteryDevice[] Values, bool Deferred = false);
+
+    static async Task<PollResult> PollBounded(UsbTarget target)
     {
         if (target.Profile.Protocol is BatteryProtocol.InphicSle or BatteryProtocol.ByPush)
-            return [target.Reading(NotificationLevel(target))];
+            return new([target.Reading(NotificationLevel(target))]);
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
         BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
             or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
@@ -56,7 +62,7 @@ static partial class DeviceReader
         lock (Busy)
         {
             if (Busy.Contains(path) || !CanPoll(target, Stopwatch.GetTimestamp() /
-                Math.Max(1L, Stopwatch.Frequency / 1000))) return missed;
+                Math.Max(1L, Stopwatch.Frequency / 1000))) return new(missed,Deferred:true);
             Busy.Add(path);
         }
         var work = Task.Run(async () =>
@@ -88,7 +94,7 @@ static partial class DeviceReader
             target.Profile.Protocol == BatteryProtocol.DragonflyStatus ? 2400 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
-        return done == work ? await work : missed;
+        return done == work ? new(await work) : new(missed,Deferred:true);
     }
 
     // A busy OMNI keyboard collection must not suppress a working mouse, or vice versa.

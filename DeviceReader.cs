@@ -50,11 +50,8 @@ static partial class DeviceReader
         if (CM_Get_Device_Interface_ListW(ref hidGuid, null, paths, count, 0) != 0)
             return Finish();
 
-        var ports = new List<(string Code, string Parent, HidPort Port)>();
-        var standard = new List<(string Code, string Parent, HidPort Port, int Type)>();
-        var sharedPorts = new List<(string Code, string Parent, HidPort Port)>();
-        var candidates = devices.Where(d => d.Connection is Connection.Usb or Connection.Wired || d.Name == "AULA F99")
-            .ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+        var scan = new ReceiverInventory(devices);
+        var candidates = scan.Candidates;
         var inputIds = new HashSet<string?>(candidates.Keys.Select(UsbProfiles.HardwareId));
         foreach (string path in new string(paths).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries))
         {
@@ -84,8 +81,8 @@ static partial class DeviceReader
                     if (parent != null) candidates["usb:" + parent] = receiver;
                 }
                 if (parent == null) continue;
-                if (shared) sharedPorts.Add((id,parent,port with { Product = ProductName(inspect) }));
-                if (BatterySource(inspect,port) is int type) standard.Add((id,parent,port,type));
+                if (shared) scan.Shared.Add((id,parent,port with { Product = ProductName(inspect) }));
+                if (BatterySource(inspect,port) is int type) scan.Standard.Add((id,parent,port,type));
                 continue;
             }
             // Keep the connection-only fallback if the mouse collection cannot
@@ -103,12 +100,42 @@ static partial class DeviceReader
             if (code == "3554:FA09" && model == "2.4" && collection.Is(0xff02,2))
                 collection = collection with { B98Receiver = IsB98(inspect) };
             if ((code is "2717:50A8" or "2717:50A9" or "258A:010C" or "0C45:FEFE") && BatterySource(inspect,collection) is int source)
-                standard.Add((code,parent!,collection,source));
-            ports.Add((code, parent ?? path, collection));
+                scan.Standard.Add((code,parent!,collection,source));
+            scan.Ports.Add((code, parent ?? path, collection));
         }
 
+        Guid UsbOnlyContainer(string parent)
+        {
+            var id = ReceiverContainer(parent);
+            return bluetooth.HasContainer(id) ? Guid.Empty : id;
+        }
+        await ReadReceivers(scan,PollBounded,UsbOnlyContainer,ReadContainerBattery,diagnostic);
+        return Finish();
+    }
+
+    // Keep the collection layout and parent links intact across detection,
+    // protocol selection and the final merge. Replays substitute only I/O.
+    internal sealed class ReceiverInventory(List<BatteryDevice> devices)
+    {
+        internal readonly List<BatteryDevice> Devices = devices;
+        internal readonly List<(string Code,string Parent,HidPort Port)> Ports = [];
+        internal readonly List<(string Code,string Parent,HidPort Port)> Shared = [];
+        internal readonly List<(string Code,string Parent,HidPort Port,int Type)> Standard = [];
+        internal readonly Dictionary<string,BatteryDevice> Candidates = devices
+            .Where(d => d.Connection is Connection.Usb or Connection.Wired || d.Name == "AULA F99")
+            .ToDictionary(d => d.Id,StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static async Task ReadReceivers(ReceiverInventory scan,Func<UsbTarget,Task<PollResult>> poll,
+        Func<string,Guid> container,Func<string,Guid,Task<int?>> readWindows,Action<string> diagnostic)
+    {
+        var devices = scan.Devices;
+        var candidates = scan.Candidates;
+        var standard = scan.Standard;
+        var sharedPorts = scan.Shared;
+        var ports = scan.Ports;
         var targets = new List<UsbTarget>();
-        var fieldFallbacks = new Dictionary<UsbTarget,UsbTarget>();
+        var fallbacks = new Dictionary<UsbTarget,UsbTarget>();
         var windowsSources = new List<ReceiverSource>();
         foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
@@ -123,27 +150,26 @@ static partial class DeviceReader
             if (group.First().Code is "1A2C:7FFF" or "25A7:FA70" or "2B89:0043")
                 windowsSources.Add(new(group.Key,device.Id,device.Kind));
         }
-        // Prefer a standard battery field. Keep the connection row on any
-        // mismatch and never send a request to an emulated input collection.
-        foreach (var group in sharedPorts.Where(x => x.Code == "2B89:0043")
-            .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
-        {
-            string id = "usb:" + group.Key;
-            if (!standard.Any(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase)) &&
-                UgreenTarget(id,group.Select(x=>x.Port).ToArray()) is { } target) targets.Add(target);
-        }
-        foreach (var group in sharedPorts.Where(x => x.Code == "391D:1A37")
-            .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
-        {
-            string id = "usb:" + group.Key;
-            if (candidates.TryGetValue(id,out var mouse) &&
-                !standard.Any(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase)) &&
-                DragonflyTarget(mouse, group.Select(x=>x.Port).ToArray()) is { } target) targets.Add(target);
-        }
+        // A descriptor can advertise a battery value that never answers.
+        // Keep the validated vendor path as a fallback on that same parent.
         foreach (var group in standard.Where(x => x.Code != "0C45:FEFE").GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
             if (candidates.TryGetValue("usb:" + group.Key, out var input) &&
                 StandardTarget(group.First().Code,input,group.Select(x => (x.Port,x.Type))) is { } target)
                 targets.Add(target);
+        foreach (var group in sharedPorts.Where(x => x.Code is "2B89:0043" or "391D:1A37")
+            .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
+        {
+            string id = "usb:" + group.Key;
+            if (!candidates.TryGetValue(id,out var mouse)) continue;
+            var collections = group.Select(x => x.Port).ToArray();
+            var vendor = group.First().Code == "2B89:0043"
+                ? UgreenTarget(id,collections) : DragonflyTarget(mouse,collections);
+            if (vendor == null) continue;
+            var primary = targets.FirstOrDefault(t => t.Profile.Protocol == BatteryProtocol.StandardHid &&
+                string.Equals(t.InputId,id,StringComparison.OrdinalIgnoreCase));
+            if (primary == null) targets.Add(vendor);
+            else fallbacks[primary] = vendor;
+        }
         foreach (var group in ports.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             var collections = group.Select(x => x.Port).ToArray();
@@ -158,7 +184,7 @@ static partial class DeviceReader
                 // discrete HID battery value on another collection.
                 var fields = standard.Where(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase))
                     .Select(x => (x.Port,x.Type));
-                if (StandardTarget(target.Code,receiver,fields) is { } battery) fieldFallbacks[target] = battery;
+                if (StandardTarget(target.Code,receiver,fields) is { } battery) fallbacks[target] = battery;
             }
             if (group.First().Code == "32C2:0018" && UsbProfiles.HasKeyboardReceiver(collections))
             {
@@ -188,31 +214,34 @@ static partial class DeviceReader
             targets.Add(target);
         }
         RetainNotifications(targets);
-        var readings = await Task.WhenAll(targets.Select(PollBounded));
-        for (int i = 0; i < targets.Count; i++)
+        async Task<(UsbTarget Target,PollResult Sample)> ReadOne(UsbTarget target)
         {
-            var target = targets[i];
-            var result = readings[i];
-            if (fieldFallbacks.TryGetValue(target,out var fallback) && !result.Any(d => d.HasReading))
-            {
-                var extra = await PollBounded(fallback);
-                if (extra.Length != 0) { target = fallback; result = extra; }
-            }
+            var first = await poll(target);
+            if (first.Deferred || !fallbacks.TryGetValue(target,out var fallback) || first.Values.Any(d => d.HasReading))
+                return (target,first);
+            var extra = await poll(fallback);
+            return extra.Values.Length == 0 ? (target,first) : (fallback,extra);
+        }
+        var readings = await Task.WhenAll(targets.Select(ReadOne));
+        for (int i = 0; i < readings.Length; i++)
+        {
+            var (target,sample) = readings[i];
+            var result = sample.Values;
+            // A busy handle or a cooldown isn't a failed measurement. Let
+            // history age normally instead of replacing it via another source.
+            if (sample.Deferred)
+                windowsSources.RemoveAll(s => s.Id.Equals(target.InputId ?? target.Port.Path,StringComparison.OrdinalIgnoreCase));
+            if (target != targets[i])
+                diagnostic($"{targets[i].Code}  {targets[i].Profile.Protocol}  无有效读数 / no valid reply");
             var values = result.Where(d => d.Percent.HasValue && d.Age == ReadingAge.Current)
                 .Select(d => $"{d.Kind} {d.Percent}%");
             diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
-                string.Join(", ", values.DefaultIfEmpty("无有效读数 / no valid reply")));
+                string.Join(", ", values.DefaultIfEmpty(sample.Deferred ? "读取中 / pending" : "无有效读数 / no valid reply")));
             if (target.InputId != null && result.Length != 0)
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
         }
-        Guid UsbOnlyContainer(string parent)
-        {
-            var id = ReceiverContainer(parent);
-            return bluetooth.HasContainer(id) ? Guid.Empty : id;
-        }
-        await FillReceiverLevels(devices,windowsSources,UsbOnlyContainer,ReadContainerBattery,diagnostic);
-        return Finish();
+        await FillReceiverLevels(devices,windowsSources,container,readWindows,diagnostic);
     }
 
     internal static UsbTarget? UgreenTarget(string id, HidPort[] ports)

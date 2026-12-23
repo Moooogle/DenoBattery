@@ -40,9 +40,9 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
         if (Profile.Protocol == BatteryProtocol.InphicSle)
             return new(Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
-        if (Code == "2B89:0043" && Profile.Protocol == BatteryProtocol.Hs6209)
+        if (Profile.Protocol == BatteryProtocol.DragonflyStatus || Code == "2B89:0043" && Profile.Protocol == BatteryProtocol.Hs6209)
             return new(InputId ?? Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
-        if (Profile.Protocol is BatteryProtocol.ByPush or BatteryProtocol.DragonflyStatus or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
+        if (Profile.Protocol is BatteryProtocol.ByPush or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
             (Code == "0C45:FEFE" && Profile.Protocol == BatteryProtocol.Sonix))
             return new(Port.Path,name,Profile.Kind,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Code is "3554:FB35" or "3554:FB36")
