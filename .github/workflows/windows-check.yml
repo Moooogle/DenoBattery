@@ -25,7 +25,7 @@ jobs:
           using System.Runtime.InteropServices;
           public static class WidgetTest {
             [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-            public static extern IntPtr FindWindow(string cls, string title);
+            public static extern IntPtr FindWindow(string cls, IntPtr title);
             [DllImport("user32.dll")]
             public static extern bool GetWindowRect(IntPtr h, out Box rect);
             public struct Box { public int Left, Top, Right, Bottom; }
@@ -38,8 +38,9 @@ jobs:
             $p = Start-Process $exe -ArgumentList '--demo' -PassThru
             $runtime = if ($small) { 16500 } else { 3800 }
             if ($p.WaitForExit($runtime)) { throw "$skin exited early" }
-            $h = [WidgetTest]::FindWindow('DenoBattery.Widget',$null)
+            $h = [WidgetTest]::FindWindow('DenoBattery.Widget',[IntPtr]::Zero)
             $rect = [WidgetTest+Box]::new()
+            if (Test-Path "$env:LOCALAPPDATA\DenoBattery\startup.log") { Get-Content "$env:LOCALAPPDATA\DenoBattery\startup.log"; throw 'Startup log detected' }
             if (![WidgetTest]::GetWindowRect($h,[ref]$rect)) { throw 'Widget window missing' }
             $w = $rect.Right - $rect.Left
             $ht = $rect.Bottom - $rect.Top
