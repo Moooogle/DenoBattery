@@ -11,10 +11,17 @@ static class DeviceStickers
     // At most eight immutable images, shared by the panel and the preview renderer.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(DeviceKind Kind, bool Low), SKImage> images = new();
 
-    public static void Draw(SKCanvas canvas, DeviceKind kind, int x, int y, bool low)
+    public static void Draw(SKCanvas canvas, DeviceKind kind, int x, int y, bool low, bool christmas = false)
     {
         var image = images.GetOrAdd((kind, low), static key => Render(key.Kind, key.Low));
         using var paint = new SKPaint { FilterQuality = SKFilterQuality.Medium };
+        // Swap the violet and green channels on the original stickers. Neutrals stay white.
+        using var tint = christmas && !low ? SKColorFilter.CreateColorMatrix([
+            0, 1, 0, 0, 0,
+            0, 0, 1, 0, 0,
+            .4f, 0, .6f, 0, 0,
+            0, 0, 0, 1, 0]) : null;
+        if (tint != null) paint.ColorFilter = tint;
         canvas.DrawImage(image, SKRect.Create(x - Side / 2, y - Side / 2, Side, Side), paint);
     }
 

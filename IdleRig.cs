@@ -26,10 +26,11 @@ sealed class IdleRig : IDisposable
     internal SKPoint Head { get; private set; }
     private SKPoint hair;
 
-    public IdleRig()
+    public IdleRig(WidgetSkin skin = WidgetSkin.Original)
     {
         scene = new SKCanvas(buffer);
-        using var stream = typeof(IdleRig).Assembly.GetManifestResourceStream("Idle.skin")!;
+        using var stream = typeof(IdleRig).Assembly.GetManifestResourceStream(
+            skin == WidgetSkin.Christmas ? "Christmas.Idle.skin" : "Idle.skin")!;
         using var reader = new BinaryReader(stream);
         int n = reader.ReadInt32();
         uv = new SKPoint[n];
@@ -46,18 +47,22 @@ sealed class IdleRig : IDisposable
             joints[i] = new(bones & 255, bones >> 8, (weights >> 8) / 255f);
         }
         triangles = reader.ReadBytes((int)(stream.Length - stream.Position)).Select(x => (ushort)x).ToArray();
-        // Exact pixels of the 418 px runtime texture. Keep the original painting
-        // in the design project, avoiding a 1254 px decode on every launch.
-        using var texture = new SKBitmap(418,418,SKColorType.Bgra8888,SKAlphaType.Premul);
-        using var raw = typeof(IdleRig).Assembly.GetManifestResourceStream("Idle.bgra")!;
-        byte[] pixels = new byte[texture.ByteCount];
-        raw.FillBuffer(pixels);
-        System.Runtime.InteropServices.Marshal.Copy(pixels, 0, texture.GetPixels(), pixels.Length);
+        using var texture = skin == WidgetSkin.Christmas ? Load("Christmas.Idle.png") : OriginalTexture();
         texture.SetImmutable();
         using var shader = SKShader.CreateBitmap(texture);
         body.Shader = shader;
         lids = (from step in new[] { "mid", "narrow", "shut" }
                 from side in new[] { "Left", "Right" } select Load($"{side}_{step}.png")).ToArray();
+    }
+
+    private static SKBitmap OriginalTexture()
+    {
+        using var raw = typeof(IdleRig).Assembly.GetManifestResourceStream("Idle.bgra")!;
+        var texture = new SKBitmap(418,418,SKColorType.Bgra8888,SKAlphaType.Premul);
+        byte[] pixels = new byte[texture.ByteCount];
+        raw.FillBuffer(pixels);
+        System.Runtime.InteropServices.Marshal.Copy(pixels, 0, texture.GetPixels(), pixels.Length);
+        return texture;
     }
 
     private static SKBitmap Load(string name)

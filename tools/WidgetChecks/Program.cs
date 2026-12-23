@@ -399,9 +399,56 @@ using (var still = new IdleRig())
     Check(Enumerable.Range(49,20).Sum(y=>Enumerable.Range(258,39).Count(x =>
         Math.Abs(neutral[4*(y*376+x)+2]-gaze[4*(y*376+x)+2])>30))>14, "冻结呼吸时双眼区域响应右侧指针");
 }
-if(args is ["--motion"])
+using (var festive = new Companion(WidgetSkin.Christmas))
 {
-    using var player = new Companion();
+    byte[] Holiday(long ms, int x = -1000)
+    {
+        drawing.Clear(SKColors.Transparent);
+        festive.Draw(drawing, ms, x, 56);
+        drawing.Flush();
+        var pixels = frameImage.Bytes;
+        int red = 0;
+        for (int j = 0; j < 164 * 376 * 4; j += 4)
+            if (pixels[j+2] > 90 && pixels[j+2] > pixels[j+1] * 1.8 && pixels[j+3] > 180) red++;
+        if (red < 1200) throw new InvalidDataException($"Missing Christmas outfit at {ms}");
+        return pixels;
+    }
+    festive.SetMood(Mood.Normal, 0);
+    var resting = Holiday(0);
+    Check(!resting.SequenceEqual(Holiday(1470)), "圣诞皮肤眨眼和待机");
+    Check(!Holiday(1600,230).SequenceEqual(Holiday(1650,345)), "圣诞皮肤跟随指针");
+    void PlayAll(ActionClip action, int count, long start)
+    {
+        byte[]? first = null;
+        for (int i=0; i<count; i++)
+        {
+            long time = start + (i*1000L+29)/30;
+            if (festive.Advance(time,false) != (action,i)) throw new InvalidDataException(action.ToString());
+            var pixels = Holiday(time);
+            first ??= pixels;
+            if (i == count/2) Check(!first.SequenceEqual(pixels), $"圣诞动作 {action} 持续播放");
+        }
+    }
+    festive.Pat(2000);
+    PlayAll(ActionClip.Pat,39,2000);
+    Holiday(3500);
+    PlayAll(ActionClip.Yawn,102,93000);
+    festive.SetMood(Mood.Low,97000);
+    PlayAll(ActionClip.Low,194,97000);
+    using var classic = festive.WithSkin(WidgetSkin.Original);
+    Check(classic.Advance(104000,false) == festive.Advance(104000,false) &&
+          classic.Advance(104000,false).Clip == ActionClip.Low, "换装保留低电量动画及播放进度");
+    festive.SetMood(Mood.Recovered,105000);
+    PlayAll(ActionClip.Recovered,65,105000);
+    festive.SetMood(Mood.Unknown,108000);
+    PlayAll(ActionClip.Curious,85,108000);
+    Check(UiText.For(Language.English).SkinName(festive.Skin) == "Christmas" &&
+        UiText.For(Language.Chinese).SkinName(classic.Skin) == "原版", "皮肤菜单跟随语言");
+}
+if(args is ["--motion"] or ["--christmas"])
+{
+    var skin = args[0] == "--christmas" ? WidgetSkin.Christmas : WidgetSkin.Original;
+    using var player = new Companion(skin);
     for(int i=0;i<510;i++)
     {
         var row = i switch { <210 => atk, <320 => atk with { Percent = 12 }, <410 => atk,
@@ -412,7 +459,7 @@ if(args is ["--motion"])
         long now = (i * 1000L + 29)/30 + (i>=114 ? 90000 : 0);
         player.SetMood(mood,now);
         if(i==66) player.Pat(now);
-        using var bg = WidgetArtwork.Render(state,false,false,panelOnly:true);
+        using var bg = WidgetArtwork.Render(state,false,false,panelOnly:true,skin:skin);
         drawing.Clear(SKColors.Transparent);
         drawing.DrawBitmap(bg,0,0);
         player.Draw(drawing,now,i is >10 and <40 ? 242 + (i-10)*2 : -1000,53);

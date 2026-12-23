@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.2.12</Version>
+    <Version>1.2.13</Version>
     <ApplicationIcon>assets/deno-v2.ico</ApplicationIcon>
     <TargetFrameworks>net48;net10.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
@@ -41,6 +41,9 @@
                       LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="assets/idle.bgra" LogicalName="Idle.bgra" />
     <EmbeddedResource Include="assets/companion.bin" LogicalName="Companion.bin" />
+    <EmbeddedResource Include="assets/christmas-companion.bin" LogicalName="Christmas.Companion.bin" />
+    <EmbeddedResource Include="assets/christmas-idle.skin" LogicalName="Christmas.Idle.skin" />
+    <EmbeddedResource Include="assets/christmas-idle.png" LogicalName="Christmas.Idle.png" />
     <EmbeddedResource Condition="'$(TargetFramework)' != 'net48'" Include="assets/tray-digits.bin" LogicalName="DenoBattery.TrayDigits" />
     <EmbeddedResource Condition="'$(TargetFramework)' != 'net48'"
                       Include="assets/deno-normal.png;assets/deno-low.png;assets/deno-recovered.png;assets/deno-unknown.png"
