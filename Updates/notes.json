@@ -1,5 +1,5 @@
 {
-  "version": "1.2.13",
-  "zh": "• 新增圣诞皮肤。右键小组件或点击托盘头像，选择「皮肤」→「圣诞」即可换装。\n• 保留视线跟随、眨眼、摸头、打哈欠和电量表情。可随时切回原版，重启后记住选择。",
-  "en": "• New Christmas outfit. Right-click the widget or click the tray icon, then choose Skin → Christmas.\n• Deno still follows your cursor, blinks, responds to pats, yawns and reacts to battery changes. Switch back to Original anytime. Deno remembers your choice."
+  "version": "1.2.14",
+  "zh": "• 原版和圣诞皮肤都支持紧凑模式。右键小组件或点击托盘头像，选择「组件大小」→「紧凑」。\n• 保留电量数字、进度条和互动动画。悬停查看设备全名和状态，皮肤与大小分别记忆。",
+  "en": "• Compact mode is available for both Original and Christmas. Right-click the widget or click the tray icon and choose Widget size → Compact.\n• Keep the percentages, bars and animations. Hover a row for the device name and status. Deno remembers size and skin separately."
 }

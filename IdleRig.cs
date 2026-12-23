@@ -71,11 +71,12 @@ sealed class IdleRig : IDisposable
         return SKBitmap.Decode(stream!);
     }
 
-    public static SKPoint Target(int x, int y, int height = WidgetArtwork.TwoRowHeight)
+    public static SKPoint Target(int x, int y, int height = WidgetArtwork.TwoRowHeight,
+        int width = WidgetArtwork.Width, float eyeX = 278, float eyeY = 59)
     {
         // A soft edge prevents a snap as the cursor crosses the widget border.
-        float dx = x - 278f, dy = y - 59f;
-        float outsideX = Math.Max(0, Math.Max(-x, x-WidgetArtwork.Width));
+        float dx = x - eyeX, dy = y - eyeY;
+        float outsideX = Math.Max(0, Math.Max(-x, x-width));
         float outsideY = Math.Max(0, Math.Max(-y, y-height));
         float fade = Math.Max(0, 1 - (float)Math.Sqrt(outsideX*outsideX + outsideY*outsideY) / 166);
         if (fade == 0) return default;

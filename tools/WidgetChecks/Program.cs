@@ -329,6 +329,8 @@ Check(zero[0].Percent == 0 && WidgetState.From(zero, stale).Mood == Mood.Low, "�
 Check(WidgetState.From(history.Merge([], 192_010), zero).Mood == Mood.Unknown, "过期低电量不报警");
 Check(WidgetState.From(history.Merge([atk], 195_010), zero).Mood == Mood.Recovered, "恢复时更新实际电量");
 
+CompactChecks.Run(Check, args is ["--compact"]);
+
 using var character = new Companion();
 character.SetMood(Mood.Normal, 0);
 Check(character.Advance(500, false) == (ActionClip.Idle,15), "独立时钟推进待机");

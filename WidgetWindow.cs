@@ -37,11 +37,14 @@ sealed class WidgetWindow : IDisposable
 {
     internal const string ClassName = "DenoBattery.Widget";
     private const string SettingsPath = @"HKEY_CURRENT_USER\Software\DenoBattery";
-    private const int Width = WidgetArtwork.Width, Margin = 12;
+    private const int Margin = 12;
+    public bool Compact { get; private set; }
+    private WidgetLayout Layout => new(Compact, state.Rows.Length);
+    private int Width => Layout.Width;
     private const uint WsExLayered = 0x00080000, WsExToolWindow = 0x80, WsExNoActivate = 0x08000000;
     private const int HwndBottom = 1;
     private const uint SwpNoActivate = 0x0010, SwpShowWindow = 0x0040;
-    private int Height => WidgetArtwork.HeightFor(state);
+    private int Height => Layout.Height;
     private readonly bool demo;
     private readonly Action showMenu;
     private readonly WindowProc callback;
@@ -64,6 +67,8 @@ sealed class WidgetWindow : IDisposable
     public WidgetWindow(bool demo, Action showMenu, UiText ui, WidgetSkin skin)
     {
         companion = new Companion(skin);
+        try { Compact = Registry.GetValue(SettingsPath,"Compact",null) is 1; }
+        catch (Exception e) when (LoginStartup.RegistryError(e)) { }
         this.demo = demo;
         this.showMenu = showMenu;
         this.ui = ui;
@@ -71,6 +76,26 @@ sealed class WidgetWindow : IDisposable
     }
 
     public bool IsVisible => window != 0 && IsWindowVisible(window);
+
+    public void SetCompact(bool compact)
+    {
+        if (Compact == compact) return;
+        Compact = compact;
+        if (window != 0)
+        {
+            ResizePanel();
+            SavePosition();
+        }
+        Registry.SetValue(SettingsPath,"Compact",compact ? 1 : 0,RegistryValueKind.DWord);
+    }
+
+    private void ResizePanel()
+    {
+        // Capture the old rectangle before UpdateLayeredWindow changes its size.
+        var positioned = GetWindowRect(window, out var old);
+        Repaint();
+        if (positioned) Position(new Point(old.Left,old.Top),false,old.Right-old.Left,old.Bottom-old.Top);
+    }
 
     public void SetSkin(WidgetSkin next)
     {
@@ -97,17 +122,24 @@ sealed class WidgetWindow : IDisposable
             Repaint();
         }
         Point? position = null;
+        int savedWidth = Width, savedHeight = Height;
         if (!reset)
         {
             try
             {
                 if (Registry.GetValue(SettingsPath, "WidgetX", null) is int x &&
                     Registry.GetValue(SettingsPath, "WidgetY", null) is int y)
+                {
                     position = new Point(x, y);
+                    if (Registry.GetValue(SettingsPath,"WidgetWidth",null) is int w && w is > 0 and <= 376)
+                        savedWidth = w;
+                    if (Registry.GetValue(SettingsPath,"WidgetHeight",null) is int h && h is > 0 and <= 1000)
+                        savedHeight = h;
+                }
             }
             catch (Exception e) when (LoginStartup.RegistryError(e)) { }
         }
-        Position(position, true);
+        Position(position, true, savedWidth, savedHeight);
         if (SetTimer(window, AnimationTimer, 30, 0) == 0) throw new Win32Exception();
         if (reset) SavePosition();
     }
@@ -145,21 +177,26 @@ sealed class WidgetWindow : IDisposable
             && !next.Rows.Any(d => !d.Live)
             ? Mood.Normal : next.Mood, DesktopRuntime.Milliseconds);
         if (window == 0) return;
-        Repaint();
-        if (previousHeight != Height && GetWindowRect(window, out var rect))
-            Position(new Point(rect.Left, rect.Top), false);
+        if (previousHeight != Height) ResizePanel();
+        else Repaint();
     }
 
     private static int Clamp(int n, int min, int max) => Math.Min(max, Math.Max(min, n));
 
-    private void Position(Point? requested, bool show)
+    private void Position(Point? requested, bool show, int oldWidth = 0, int oldHeight = 0)
     {
+        if (oldWidth <= 0) oldWidth = Width;
+        if (oldHeight <= 0) oldHeight = Height;
         var area = new Rect { Right = GetSystemMetrics(0), Bottom = GetSystemMetrics(1) };
         var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
         var monitor = requested is Point p
-            ? MonitorFromPoint(new Point(p.X + Width / 2, p.Y + Height / 2), 2)
+            ? MonitorFromPoint(new Point(p.X + oldWidth / 2, p.Y + oldHeight / 2), 2)
             : MonitorFromPoint(default, 1);
         if (GetMonitorInfoW(monitor, ref info)) area = info.Work;
+        if (requested is Point previous)
+            requested = new Point(
+                WidgetLayout.Anchor(previous.X,oldWidth,Width,area.Left,area.Right),
+                WidgetLayout.Anchor(previous.Y,oldHeight,Height,area.Top,area.Bottom));
         int x = Clamp(requested?.X ?? area.Right - Width - Margin,
             area.Left, Math.Max(area.Left, area.Right - Width));
         int y = Clamp(requested?.Y ?? area.Top + Margin,
@@ -177,6 +214,8 @@ sealed class WidgetWindow : IDisposable
         {
             Registry.SetValue(SettingsPath, "WidgetX", rect.Left, RegistryValueKind.DWord);
             Registry.SetValue(SettingsPath, "WidgetY", rect.Top, RegistryValueKind.DWord);
+            Registry.SetValue(SettingsPath, "WidgetWidth", Width, RegistryValueKind.DWord);
+            Registry.SetValue(SettingsPath, "WidgetHeight", Height, RegistryValueKind.DWord);
         }
         catch (Exception e) when (LoginStartup.RegistryError(e)) { }
     }
@@ -192,7 +231,7 @@ sealed class WidgetWindow : IDisposable
                 return 0;
             case 0x00A1: // WM_NCLBUTTONDOWN. Defer native dragging on the head until movement.
                 if (GetCursorPos(out var down) && GetWindowRect(handle, out var bounds) &&
-                    Companion.OnHead(down.X - bounds.Left, down.Y - bounds.Top))
+                    Layout.OnHead(down.X - bounds.Left, down.Y - bounds.Top))
                 {
                     pressed = down;
                     SetCapture(handle);
@@ -211,7 +250,7 @@ sealed class WidgetWindow : IDisposable
             case 0x0202 when pressed != null:
                 pressed = null;
                 ReleaseCapture();
-                if (Companion.OnHead((short)lParam, (short)(lParam >> 16)))
+                if (Layout.OnHead((short)lParam, (short)(lParam >> 16)))
                     companion.Pat(DesktopRuntime.Milliseconds);
                 return 0;
             case 0x0215: // WM_CAPTURECHANGED
@@ -271,10 +310,11 @@ sealed class WidgetWindow : IDisposable
     // Gradients, text and blur are rasterized only when the readings or language change.
     private void Repaint()
     {
-        if (panel?.Height != Height) ReleaseSurface();
+        if (panel?.Height != Height || panel.Width != Width) ReleaseSurface();
         ClearTip();
         panel?.Dispose();
-        panel = WidgetArtwork.Render(state, demo, reading, panelOnly: true, ui: ui, tips: tips, skin: Skin);
+        panel = Compact ? WidgetArtwork.CompactPanel(state,demo,reading,ui,tips,Skin)
+            : WidgetArtwork.Render(state, demo, reading, panelOnly: true, ui: ui, tips: tips, skin: Skin);
         if (surface == null)
         {
             var header = new BitmapHeader { Size = 40, Width = Width, Height = -Height, Planes = 1, Bits = 32 };
@@ -306,14 +346,15 @@ sealed class WidgetWindow : IDisposable
         int bytes = Width * Height * 4;
         Buffer.MemoryCopy((void*)panel.GetPixels(), (void*)bits, bytes, bytes);
         long now = DesktopRuntime.Milliseconds;
-        companion.Draw(surface.Canvas, now, x, y);
+        companion.Draw(surface.Canvas, now, Layout, x, y);
         if (tips.Count > 0 && !moving && pressed == null && hover.Update(tips, x, y, now) is { } tip)
         {
             if (tooltip == null)
             {
                 using var recorder = new SKPictureRecorder();
                 var canvas = recorder.BeginRecording(SKRect.Create(Width, Height));
-                WidgetArtwork.DrawNameTip(canvas, tip);
+                if (Compact) WidgetArtwork.CompactTip(canvas,tip,Height);
+                else WidgetArtwork.DrawNameTip(canvas, tip);
                 tooltip = recorder.EndRecording();
             }
             surface.Canvas.DrawPicture(tooltip);

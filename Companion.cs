@@ -102,10 +102,34 @@ sealed class Companion : IDisposable
         return (clip, 0);
     }
 
+    private readonly SKPaint scaled = new() { FilterQuality = SKFilterQuality.Medium };
+
+    public void Draw(SKCanvas canvas, long now, WidgetLayout layout, int x, int y)
+    {
+        if (!layout.Compact)
+        {
+            Draw(canvas,now,x,y);
+            return;
+        }
+        var target = IdleRig.Target(x,y,layout.Height,layout.Width,
+            layout.Left + 76*layout.Scale,layout.Top + 59*layout.Scale);
+        canvas.Save();
+        canvas.Translate(layout.Left,layout.Top);
+        canvas.Scale(layout.Scale);
+        canvas.Translate(-X,-Y);
+        DrawFrame(canvas,now,target,layout.OnHead(x,y),scaled);
+        canvas.Restore();
+    }
+
     public void Draw(SKCanvas canvas, long now, int x = -1000, int y = -1000)
     {
         var target = IdleRig.Target(x, y, canvas.DeviceClipBounds.Height);
-        var (action, frame) = Advance(now, target != default || OnHead(x,y));
+        DrawFrame(canvas,now,target,OnHead(x,y),null);
+    }
+
+    private void DrawFrame(SKCanvas canvas, long now, SKPoint target, bool onHead, SKPaint? filter)
+    {
+        var (action, frame) = Advance(now, target != default || onHead);
         idle.Follow(now, action == ActionClip.Idle ? target : default);
         if (action == ActionClip.Idle)
         {
@@ -115,7 +139,7 @@ sealed class Companion : IDisposable
         Decode(action, frame);
         System.Runtime.InteropServices.Marshal.Copy(decoded, 0, portrait.GetPixels(), PixelBytes);
         portrait.NotifyPixelsChanged();
-        canvas.DrawBitmap(portrait, X, Y);
+        canvas.DrawBitmap(portrait, X, Y, filter);
     }
 
     private void Decode(ActionClip action, int frame)
@@ -143,6 +167,7 @@ sealed class Companion : IDisposable
     public void Dispose()
     {
         idle.Dispose();
+        scaled.Dispose();
         source.Dispose();
         portrait.Dispose();
     }
