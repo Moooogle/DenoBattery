@@ -300,7 +300,7 @@ static partial class UsbProfiles
                 channels[0].Feature != 0 || !ports.Any(p => p.Is(1,2) && p.Input == 7) ||
                 !ports.Any(p => p.Is(0xffb1,1) && p.Input == 0 && p.Output == 13) ||
                 !ports.Any(p => p.Is(0xffb3,1) && p.Duplex(10))) return null;
-            // RN9 receivers have also been observed using the IN9 USB name.
+            // Keep the brand label separate from the packet and layout checks.
             var brand = channels[0].Product.Equals("Inphic IN9 SLE",StringComparison.OrdinalIgnoreCase) ? "Inphic" : "";
             return new(code,profile with {Model=brand},channels[0]);
         }
