@@ -49,7 +49,8 @@ sealed class WidgetWindow : IDisposable
     private UiText ui;
     private nint window;
     private bool reading = true;
-    private readonly Companion companion = new();
+    private Companion companion;
+    public WidgetSkin Skin => companion.Skin;
     private SKBitmap? panel;
     private SKSurface? surface;
     private nint dc, bitmap, old, bits;
@@ -60,8 +61,9 @@ sealed class WidgetWindow : IDisposable
     private bool moving;
     private const uint AnimationTimer = 1;
 
-    public WidgetWindow(bool demo, Action showMenu, UiText ui)
+    public WidgetWindow(bool demo, Action showMenu, UiText ui, WidgetSkin skin)
     {
+        companion = new Companion(skin);
         this.demo = demo;
         this.showMenu = showMenu;
         this.ui = ui;
@@ -69,6 +71,15 @@ sealed class WidgetWindow : IDisposable
     }
 
     public bool IsVisible => window != 0 && IsWindowVisible(window);
+
+    public void SetSkin(WidgetSkin next)
+    {
+        if (next == Skin) return;
+        var oldActor = companion;
+        companion = oldActor.WithSkin(next);
+        oldActor.Dispose();
+        if (window != 0) Repaint();
+    }
 
     public void Show(bool reset = false)
     {
@@ -263,7 +274,7 @@ sealed class WidgetWindow : IDisposable
         if (panel?.Height != Height) ReleaseSurface();
         ClearTip();
         panel?.Dispose();
-        panel = WidgetArtwork.Render(state, demo, reading, panelOnly: true, ui: ui, tips: tips);
+        panel = WidgetArtwork.Render(state, demo, reading, panelOnly: true, ui: ui, tips: tips, skin: Skin);
         if (surface == null)
         {
             var header = new BitmapHeader { Size = 40, Width = Width, Height = -Height, Planes = 1, Bits = 32 };

@@ -4,6 +4,7 @@ using SkiaSharp;
 namespace DenoBattery;
 
 enum ActionClip { Idle, Pat, Yawn, Low, Recovered, Curious }
+enum WidgetSkin { Original, Christmas }
 
 // Motion/Art/widget-clips.mjs renders the Rive rig at two source ticks per
 // frame. Each 30th frame is independent, so a suspended UI can seek directly.
@@ -11,19 +12,25 @@ sealed class Companion : IDisposable
 {
     public const int X = 202, Y = 0, Side = 164;
     private const int PixelBytes = Side * Side * 4;
-    private readonly Stream source = typeof(Companion).Assembly.GetManifestResourceStream("Companion.bin")!;
+    private readonly Stream source;
     private readonly Dictionary<ActionClip, long[]> offsets = [];
     private readonly byte[] decoded = new byte[PixelBytes];
     private readonly byte[] delta = new byte[PixelBytes];
-    private readonly IdleRig idle = new();
+    private readonly IdleRig idle;
     private readonly SKBitmap portrait = new(Side, Side, SKColorType.Bgra8888, SKAlphaType.Premul);
     private ActionClip decodedClip, clip;
     private int decodedFrame = -1;
     private Mood? mood;
     private long start, lastTouch;
 
-    public Companion()
+    public WidgetSkin Skin { get; }
+
+    public Companion(WidgetSkin skin = WidgetSkin.Original)
     {
+        Skin = skin;
+        idle = new IdleRig(skin);
+        source = typeof(Companion).Assembly.GetManifestResourceStream(
+            skin == WidgetSkin.Christmas ? "Christmas.Companion.bin" : "Companion.bin")!;
         using var reader = new BinaryReader(source, System.Text.Encoding.UTF8, leaveOpen: true);
         foreach (ActionClip action in Enum.GetValues(typeof(ActionClip)))
         {
@@ -38,6 +45,12 @@ sealed class Companion : IDisposable
         }
         if (source.Position != source.Length) throw new InvalidDataException("Companion.bin");
     }
+
+    // Preserve the action clock (including the low-battery loop) across wardrobe changes.
+    public Companion WithSkin(WidgetSkin skin) => new(skin)
+    {
+        mood = this.mood, start = this.start, lastTouch = this.lastTouch, clip = this.clip
+    };
 
     public static bool OnHead(int x, int y) =>
         Math.Pow((x - X - 79) / 46f, 2) + Math.Pow((y - Y - 53) / 41f, 2) <= 1;

@@ -39,7 +39,7 @@ static class PackageChecks
             if (native.AsSpan().IndexOf("UTF-8</activeCodePage>"u8) < 0)
                 throw new InvalidDataException("Missing Windows UTF-8 manifest for Unicode install paths");
             var expected = tested.GetManifestResourceNames().Where(n => n == "Companion.bin" ||
-                n.StartsWith("Idle.") || n.StartsWith("Left_") || n.StartsWith("Right_")).ToHashSet();
+                n.StartsWith("Christmas.") || n.StartsWith("Idle.") || n.StartsWith("Left_") || n.StartsWith("Right_")).ToHashSet();
             var data = pe.GetSectionData(pe.PEHeaders.CorHeader!.ResourcesDirectory.RelativeVirtualAddress);
             foreach (var handle in meta.ManifestResources)
             {

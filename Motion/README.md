@@ -51,6 +51,8 @@ ffmpeg -framerate 60 -i obj/DenoAlert60/%04d.png -frames:v 660 -c:v libx264 -pre
 
 ## Windows 版动画资源
 
+圣诞装沿用同一份状态机和面部贴图，立绘为 `assets/deno-christmas.png`。下面两条 Node 命令末尾都追加 `--christmas`，两条 Rive 命令里的 `obj/widget-clips` 全部换为 `obj/christmas-clips`。产物以 `assets/christmas-` 开头。运行 `dotnet run --project tools/WidgetChecks -c Release -- --christmas` 可导出换装后的连续动作预览。
+
 从项目根目录执行以下命令，使用已安装的 Rive CLI、可用的 GPU 和 Motion/Art 的 npm 依赖。从同一份 scene.rml 在黑白背景上渲染，再还原预乘透明度。待机时从 Rive 工程的 Contact and hair 网格读取顶点、三角形和骨骼权重，眼睛、头部、发梢在宿主里依次跟随面板附近的指针。每秒有一个独立关键帧，其他帧压缩存储相邻差值。
 
 ```sh

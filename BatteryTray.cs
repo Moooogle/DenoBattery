@@ -27,6 +27,7 @@ sealed class BatteryTray : IDisposable
     private const string WindowClass = "DenoBattery.Tray";
     private const string Preferences = @"HKEY_CURRENT_USER\Software\DenoBattery";
     private const uint LanguageFirst = 10;
+    private const uint SkinFirst = 20;
     private Language language;
     private UiText ui;
 
@@ -58,8 +59,29 @@ sealed class BatteryTray : IDisposable
         this.demo = demo;
         this.language = language;
         ui = UiText.For(language);
-        widget = new WidgetWindow(demo, ShowMenu, ui);
+        widget = new WidgetWindow(demo, ShowMenu, ui, ReadSkin());
         callback = OnMessage;
+    }
+
+    private static WidgetSkin ReadSkin()
+    {
+        try
+        {
+            if (Registry.GetValue(Preferences, "Skin", null) is "christmas") return WidgetSkin.Christmas;
+        }
+        catch (Exception e) when (LoginStartup.RegistryError(e)) { }
+        return WidgetSkin.Original;
+    }
+
+    private void ChangeSkin(WidgetSkin skin)
+    {
+        widget.SetSkin(skin);
+        try { Registry.SetValue(Preferences, "Skin", skin == WidgetSkin.Christmas ? "christmas" : "original"); }
+        catch (Exception e) when (LoginStartup.RegistryError(e))
+        {
+            MessageBoxW(window, ui.English ? "Couldn’t save the skin. It will apply until you quit Deno."
+                : "皮肤设置保存失败，本次运行仍然生效。", ui.App, 0x30);
+        }
     }
 
     public static Language ReadLanguage()
@@ -360,6 +382,19 @@ sealed class BatteryTray : IDisposable
     }
 #endif
 
+    private void AppendSkinMenu(nint menu)
+    {
+        nint choices = CreatePopupMenu();
+        if (choices == 0) return;
+        if (!AppendMenuW(menu, 0x10, (nuint)choices, ui.English ? "Skin" : "皮肤"))
+        {
+            DestroyMenu(choices);
+            return;
+        }
+        foreach (WidgetSkin skin in Enum.GetValues(typeof(WidgetSkin)))
+            AppendMenuW(choices, widget.Skin == skin ? 8u : 0u, SkinFirst + (uint)skin, ui.SkinName(skin));
+    }
+
     private void AppendLanguageMenu(nint menu)
     {
         nint choices = CreatePopupMenu();
@@ -406,6 +441,7 @@ sealed class BatteryTray : IDisposable
                     .Replace("&", "&&"));
             AppendMenuW(menu, 0x0800, 0, null);
             AppendMenuW(menu, 0, 3, ui.Visibility(widget.IsVisible));
+            AppendSkinMenu(menu);
             AppendMenuW(menu, 0, 4, ui.Reset);
             if (!demo)
                 AppendMenuW(menu, LoginStartup.Enabled ? 8u : 0u, 5, ui.Startup);
@@ -428,6 +464,8 @@ sealed class BatteryTray : IDisposable
             PostMessageW(window, 0, 0, 0);
             if (command >= LanguageFirst && command <= LanguageFirst + (uint)Language.English)
                 ChangeLanguage((Language)(command - LanguageFirst));
+            if (command >= SkinFirst && command <= SkinFirst + (uint)WidgetSkin.Christmas)
+                ChangeSkin((WidgetSkin)(command - SkinFirst));
             if (command == 3)
                 widget.Toggle();
             if (command == 4)

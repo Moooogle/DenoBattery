@@ -16,6 +16,8 @@ readonly record struct UiText(bool English)
     });
 
     public string App => English ? "Deno" : "电乃";
+    public string SkinName(WidgetSkin skin) => skin == WidgetSkin.Christmas
+        ? (English ? "Christmas" : "圣诞") : (English ? "Original" : "原版");
     public string Title(Mood mood, bool reading) => reading ? (English ? "Checking…" : "正在读取")
         : mood switch
         {

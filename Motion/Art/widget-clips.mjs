@@ -3,7 +3,27 @@
 import fs from 'node:fs';
 import sharp from 'sharp';
 import {deflateSync} from 'node:zlib';
-const root='obj/widget-clips', side=164;
+const christmas=process.argv.includes('--christmas');
+const root=christmas?'obj/christmas-clips':'obj/widget-clips', side=164;
+const prefix=christmas?'assets/christmas-':'assets/';
+let scene=fs.readFileSync('Motion/Deno/scene.rml','utf8');
+if(christmas){
+  // Allow the pompom and folded hat to move with the head. Keep the inner
+  // pins (including the face and the hands) and all animation curves intact.
+  const contour=new Map([[4,[.12,.35,4]],[5,[.22,.18,3]],[6,[.30,.08,3]],
+    [7,[.34,0,3]],[8,[.55,0,3]],[9,[.69,0,3]],[10,[.80,.08,3]],
+    [11,[.91,.20,3]],[12,[.88,.45,5]],[15,[.93,1,1]]]);
+  let index=0;
+  const bodyStart=scene.indexOf('<Mesh name="Contact and hair"');
+  scene=scene.slice(0,bodyStart)+scene.slice(bodyStart).replace(/<ContourMeshVertex [^>]+><Weight [^>]+\/><\/ContourMeshVertex>/g,vertex=>{
+    const point=contour.get(index++);
+    if(!point) return vertex;
+    const [u,v,bone]=point;
+    const pos=t=>((t-.5)*1254).toFixed(3);
+    return `<ContourMeshVertex x="${pos(u)}" y="${pos(v)}" u="${u}" v="${v}"><Weight indices="${bone}" values="255"/></ContourMeshVertex>`;
+  });
+  if(index!==20) throw Error('Unexpected contour');
+}
 const clips=[
   ['Pat',39,['data pat=1']], ['Yawn',102,['data yawn=1']],
   ['Low',194,['data mood=1']], ['Recovered',65,['data mood=2']],
@@ -16,7 +36,16 @@ if(process.argv[2]==='prepare'){
     fs.mkdirSync(dir,{recursive:true});
     fs.cpSync('Motion/Deno/assets',dir+'/assets',{recursive:true});
     fs.copyFileSync('Motion/Deno/rive.yaml',dir+'/rive.yaml');
-    const scene=fs.readFileSync('Motion/Deno/scene.rml','utf8');
+    if(christmas){
+      const art=sharp('assets/deno-christmas.png');
+      const {width,height}=await art.metadata();
+      if(width!==1254||height!==1254) throw Error('Unexpected costume dimensions');
+      if(color==='000000') await art.clone().resize(418,418).png().toFile(prefix+'idle.png');
+      const sockets=JSON.parse(fs.readFileSync('Motion/Art/layout.json')).layers
+        .filter(l=>l.name.endsWith('_normal')).map(l=>({left:l.x+6,top:l.y+6,blend:'dest-out',
+          input:{create:{width:l.width-12,height:l.height-12,channels:4,background:'#ffffff'}}}));
+      await art.composite(sockets).png().toFile(dir+'/assets/Support.png');
+    }
     fs.writeFileSync(dir+'/scene.rml',scene.replace('  </Artboard>',
       '<Shape x="647" y="647"><Rectangle width="1300" height="1300"/><Fill><SolidColor colorValue="FF'+color+'"/></Fill></Shape></Artboard>'));
     const commands=['advance 468']; // idle is now driven by the desktop rig
@@ -30,7 +59,6 @@ if(process.argv[2]==='prepare'){
   process.exit();
 }
 // Keep the same triangle order, UVs and two-bone skin weights as the Rive rig.
-const scene=fs.readFileSync('Motion/Deno/scene.rml','utf8');
 const [,triangles,body]=scene.match(/<Mesh name="Contact and hair" triangleIndexBytes="([^"]+)">([\s\S]+?)<Skin /);
 const indices=Buffer.from(triangles,'base64');
 const vertices=[...body.matchAll(/Vertex [^>]*u="([^"]+)" v="([^"]+)"><Weight indices="(\d+)" values="(\d+)"/g)];
@@ -42,7 +70,7 @@ for(const [i,[,u,v,joints,weights]] of vertices.entries()){
   mesh.writeFloatLE(+u,p); mesh.writeFloatLE(+v,p+4);
   mesh.writeUInt16LE(+joints,p+8); mesh.writeUInt16LE(+weights,p+10);
 }
-fs.writeFileSync('assets/idle.skin',Buffer.concat([mesh,indices]));
+fs.writeFileSync(prefix+'idle.skin',Buffer.concat([mesh,indices]));
 const rgb=path=>sharp(path).removeAlpha().resize(side,side).raw().toBuffer();
 const bytes=[];
 function integer(x){const b=Buffer.alloc(4); b.writeInt32LE(x); bytes.push(b);}
@@ -71,4 +99,4 @@ for(const [name,count] of clips){
     integer(packed.length); bytes.push(packed);
   }
 }
-fs.writeFileSync('assets/companion.bin',Buffer.concat(bytes));
+fs.writeFileSync(prefix+'companion.bin',Buffer.concat(bytes));

@@ -13,6 +13,7 @@ desktop to see it. Drag it to move it. Right-click it or click Deno’s portrait
 system tray to show or hide it, reset its position, or refresh.
 Choose Quit Deno at the bottom of either menu to close the app completely.
 Open 语言 / Language to switch between English, 简体中文 and the Windows default.
+Choose Skin > Christmas or Original in the same menu to change outfits and keep all animations.
 Your choice applies immediately and is saved for both live and demo modes.
 
 Starting with 1.1.0, choose Check for updates in the tray or panel menu.
@@ -68,6 +69,7 @@ It does not upload anything or use cached battery levels.
 拖动面板可以记住位置。右键面板或点击托盘里的电乃头像，可切换语言、显示或隐藏面板、
 重置位置或刷新。选择菜单最下方的「退出电乃」可完全关闭程序。
 语言切换立即生效，演示和正式模式共用当前用户的选择。
+在同一菜单选择「皮肤」→「圣诞」或「原版」，即刻换装并保留互动动画。下次启动会记住你的选择。
 
 从 1.1.0 起，在托盘或面板菜单选择「检查更新」。默认每天通过 Cloudflare 和
 GH-Proxy 查询版本，必要时直连 GitHub，不附带设备数据。可关闭自动检查。演示模式不检查。

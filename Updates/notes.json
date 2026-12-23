@@ -1,5 +1,5 @@
 {
-  "version": "1.2.12",
-  "zh": "• 新增英菲克星闪鼠标和 iLovbee B98 的电量监听，过滤键盘插线时异常跳到 50% 的读数。\n• 支持在北通鲲鹏 70C 接收器与手柄匹配时查询电量，避免把无线手柄显示成有线。\n• 改进黑爵 AK820 MAX、AK980 PRO 兼容性，修复灵豹首次读取和 VGN、部分键盘唤醒时漏读的问题。\n• 改进绿联鼠标及部分多功能键盘接收器识别。没有有效电量时仅显示连接状态。",
-  "en": "• Listen for battery reports from Inphic SLE mice and iLovbee B98 keyboards. Ignore false jumps to 50% when plugging in the keyboard.\n• Query the BETOP KP70C receiver when it matches a single controller, even when Windows reports a wired connection.\n• Improve AJAZZ AK820 MAX and AK980 PRO compatibility and retry missed readings on Lingbao startup and on VGN and keyboard wake.\n• Recognize more UGREEN mouse and multifunction keyboard receivers. Show connection status alone when a reading is unavailable."
+  "version": "1.2.13",
+  "zh": "• 新增圣诞皮肤。右键小组件或点击托盘头像，选择「皮肤」→「圣诞」即可换装。\n• 保留视线跟随、眨眼、摸头、打哈欠和电量表情。可随时切回原版，重启后记住选择。",
+  "en": "• New Christmas outfit. Right-click the widget or click the tray icon, then choose Skin → Christmas.\n• Deno still follows your cursor, blinks, responds to pats, yawns and reacts to battery changes. Switch back to Original anytime. Deno remembers your choice."
 }

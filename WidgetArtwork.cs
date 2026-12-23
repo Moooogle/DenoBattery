@@ -89,8 +89,10 @@ static class WidgetArtwork
     }
 
     public static SKBitmap Render(WidgetState state, bool demo, bool reading, int scale = 1,
-        bool panelOnly = false, UiText ui = default, List<NameTip>? tips = null)
+        bool panelOnly = false, UiText ui = default, List<NameTip>? tips = null,
+        WidgetSkin skin = WidgetSkin.Original)
     {
+        bool christmas = skin == WidgetSkin.Christmas;
         int height = HeightFor(state);
         var image = new SKBitmap(Width * scale, height * scale, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var c = new SKCanvas(image);
@@ -102,7 +104,7 @@ static class WidgetArtwork
         using (var shadow = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 3))
         {
             p.MaskFilter = shadow;
-            p.Color = new SKColor(0x33503C8C);
+            p.Color = new SKColor(christmas ? 0x333F5B50u : 0x33503C8Cu);
             c.DrawRoundRect(new SKRect(9, Top + 3, Width - 9, body.Bottom + 3), 20, 20, p);
             p.MaskFilter = null;
         }
@@ -110,7 +112,8 @@ static class WidgetArtwork
         c.Save();
         c.ClipRoundRect(frame, SKClipOperation.Intersect, true);
         using (var sky = SKShader.CreateLinearGradient(new SKPoint(60, Top), new SKPoint(110, body.Bottom),
-                   [new SKColor(0xFFF9F7FC), new SKColor(0xFFEEEAF8)], null, SKShaderTileMode.Clamp))
+                   [new SKColor(christmas ? 0xFFFFFAEF : 0xFFF9F7FC),
+                    new SKColor(christmas ? 0xFFE3F2EA : 0xFFEEEAF8)], null, SKShaderTileMode.Clamp))
         {
             p.Color = SKColors.White;
             p.Shader = sky;
@@ -118,7 +121,8 @@ static class WidgetArtwork
             p.Shader = null;
         }
         using (var glow = SKShader.CreateRadialGradient(new SKPoint(271, 108), 150,
-                   [new SKColor(0xFFD4BFF4), new SKColor(0x00D4BFF4)], null, SKShaderTileMode.Clamp))
+                   [new SKColor(christmas ? 0xFFACD6C9 : 0xFFD4BFF4),
+                    new SKColor(christmas ? 0x00ACD6C9u : 0x00D4BFF4u)], null, SKShaderTileMode.Clamp))
         {
             p.Shader = glow;
             c.DrawRect(body,p);
@@ -141,7 +145,8 @@ static class WidgetArtwork
         c.DrawRoundRect(frame,p);
         p.Style = SKPaintStyle.Fill;
 
-        DrawOrbit(c);
+        if (christmas) WinterLights(c);
+        else DrawOrbit(c);
         using (var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 2))
         {
             p.MaskFilter = blur;
@@ -151,9 +156,18 @@ static class WidgetArtwork
         }
         if (!panelOnly)
         {
-            using var portrait = LoadPortrait(state.Mood);
-            DrawPortrait(c, portrait, PortraitX, PortraitY);
-            if (state.Mood == Mood.Low) DrawAlert(c);
+            if (christmas)
+            {
+                using var actor = new Companion(skin);
+                actor.SetMood(state.Mood, 0);
+                actor.Draw(c, 800);
+            }
+            else
+            {
+                using var portrait = LoadPortrait(state.Mood);
+                DrawPortrait(c, portrait, PortraitX, PortraitY);
+                if (state.Mood == Mood.Low) DrawAlert(c);
+            }
         }
 
         using var heading = Font(27, 600, ui.English);
@@ -167,8 +181,8 @@ static class WidgetArtwork
             else if (state.OnlineCount > 0) title = ui.Connected;
         }
         LimitWidth(heading, title, 148);
-        Label(c, heading, title, 34, demo ? 94 : 106, Ink);
-        if (demo) Label(c, note, ui.Demo, 35, 124, Violet);
+        Label(c, heading, title, 34, demo ? 94 : 106, christmas ? 0xFF17483D : Ink);
+        if (demo) Label(c, note, ui.Demo, 35, 124, christmas ? 0xFF9B3142 : Violet);
 
         string unavailable = ui.Reading(reading);
         LimitWidth(note, unavailable, 64);
@@ -184,7 +198,7 @@ static class WidgetArtwork
                 p.Color = new SKColor(0xFFECE9F2);
                 c.DrawRect(NameX, y - RowHeight / 2, ValueX - NameX, 1, p);
             }
-            DeviceStickers.Draw(c, device.Kind, 41, y, low);
+            DeviceStickers.Draw(c, device.Kind, 41, y, low, christmas);
             string name = ui.DeviceName(device);
             string? status = device.Percent == null ? ui.ConnectionLabel(device)
                 : !device.Live ? $"{ui.Last} {device.Level(device.Percent.Value)}" : null;
@@ -204,7 +218,7 @@ static class WidgetArtwork
             }
             if (device.Percent is int percent)
             {
-                BatteryBar(c, p, y, device.Estimated ? barWidth - 10 : barWidth, percent, low);
+                BatteryBar(c, p, y, device.Estimated ? barWidth - 10 : barWidth, percent, low, christmas);
                 Label(c, numbers, device.Level(percent), ValueX, y, low ? Low : Ink, true);
             }
             else
@@ -225,15 +239,49 @@ static class WidgetArtwork
         return image;
     }
 
-    static void BatteryBar(SKCanvas c, SKPaint p, int y, float width, int percent, bool low)
+    static void WinterLights(SKCanvas c)
     {
-        p.Color = new SKColor(Track);
+        using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(0xCCB99B61),
+            Style = SKPaintStyle.Stroke, StrokeWidth = 1, StrokeCap = SKStrokeCap.Round };
+        using var wire = SKPath.ParseSvgPathData("M22 56 Q106 86 186 53");
+        c.DrawPath(wire, paint);
+        foreach (var (x,y,color) in new[] { (39,61,0xFFB83F4B), (68,67,0xFFE0A144),
+            (101,69,0xFF428571), (135,66,0xFFB83F4B), (166,60,0xFFE0A144) })
+        {
+            paint.Color = new SKColor(0xFF967D53);
+            c.DrawLine(x,y,x,y+4,paint);
+            paint.Style = SKPaintStyle.Fill;
+            paint.Color = new SKColor(color);
+            c.DrawOval(x,y+6,2.6f,3.5f,paint);
+            paint.Color = SKColors.White;
+            c.DrawCircle(x-.8f,y+5,.8f,paint);
+        }
+        paint.Style = SKPaintStyle.Stroke;
+        foreach (var (x,y,r) in new[] { (199,83,8), (182,136,5), (350,109,7), (59,139,4) })
+        {
+            c.Save();
+            c.Translate(x,y);
+            paint.Color = new SKColor(x == 350 ? 0xFFFFFFFF : 0xFFA5C7B6);
+            for (int i=0; i<6; i++)
+            {
+                c.DrawLine(0,0,0,r,paint);
+                c.DrawLine(0,r*.58f,r*.22f,r*.77f,paint);
+                c.DrawLine(0,r*.58f,-r*.22f,r*.77f,paint);
+                c.RotateDegrees(60);
+            }
+            c.Restore();
+        }
+    }
+
+    static void BatteryBar(SKCanvas c, SKPaint p, int y, float width, int percent, bool low, bool christmas)
+    {
+        p.Color = new SKColor(christmas ? 0xFFE3EDE9 : Track);
         c.DrawRoundRect(BarX, y - 2, width, 4, 2, 2, p);
         if (percent <= 0) return;
 
         float fill = width * Math.Min(100, percent) / 100f;
-        uint start = low ? 0xFFF3B084 : 0xFFBCA6ED;
-        uint color = low ? 0xFFD9694A : 0xFF8E7BD6;
+        uint start = low ? 0xFFF3B084 : christmas ? 0xFF83C7AD : 0xFFBCA6ED;
+        uint color = low ? 0xFFD9694A : christmas ? 0xFF29836B : 0xFF8E7BD6;
         using var gradient = SKShader.CreateLinearGradient(new SKPoint(BarX, y), new SKPoint(BarX + fill, y),
             [new SKColor(start), new SKColor(color)], null, SKShaderTileMode.Clamp);
         p.Shader = gradient;
