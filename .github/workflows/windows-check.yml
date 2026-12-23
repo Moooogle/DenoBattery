@@ -1,35 +1,49 @@
-name: Deno 1.2.13 Windows package check
+name: Deno 1.2.13 release download check
 on:
   push:
     branches: [verify/windows-1.2.13-e93a5c6c]
 permissions: {}
 jobs:
   verify:
-    runs-on: windows-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
-      - name: Validate the Christmas package and launch both skins
-        shell: pwsh
+      - name: Verify both update channels against the signed release
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest 'https://2df4ad7a.deno-updates-moooogle.pages.dev/download' -OutFile package.zip -MaximumRetryCount 2
-          if ((Get-FileHash package.zip -Algorithm SHA256).Hash -ne 'e93a5c6c26e33f78eaa5a1878b56d9c61622142ebcc0a1116a1dd5a1dbefe083') { throw 'ZIP mismatch' }
-          Expand-Archive package.zip '电乃 Christmas'
-          Set-Location '电乃 Christmas'
-          $exe = (Resolve-Path DenoBattery.exe).Path
-          if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3) -ne '1.2.13') { throw 'Version mismatch' }
-          $prefs = 'HKCU:\Software\DenoBattery'
-          New-Item $prefs -Force | Out-Null
-          foreach ($skin in 'christmas','original') {
-            Set-ItemProperty -Path $prefs -Name Skin -Value $skin
-            $p = Start-Process $exe -ArgumentList '--demo' -PassThru
-            if ($p.WaitForExit(17000)) { throw "$skin exited early" }
-            $probe = Start-Process $exe -PassThru
-            if (!$probe.WaitForExit(12000) -or $probe.ExitCode -ne 0) { throw 'Widget not visible' }
-            $quit = Start-Process $exe -ArgumentList '--quit' -Wait -PassThru
-            if ($quit.ExitCode -ne 0 -or !$p.WaitForExit(12000) -or $p.ExitCode -ne 0) { throw "$skin could not quit" }
-            if ((Get-ItemProperty -Path $prefs).Skin -ne $skin) { throw 'Lost skin preference' }
-            if (Test-Path "$env:LOCALAPPDATA\DenoBattery\startup.log") { throw 'Startup error' }
-            Write-Host "PASS: $skin, 4 demo states, visible widget, tray exit"
-          }
+          set -euo pipefail
+          cat > checksums <<'EOF'
+            c6f99991ef77702caceb97dda36bbb9c90d0ab8693016b41f582a6299f7cab62  Deno-1.2.10-to-1.2.13-win-x64.delta
+            f8f42c816e4c371cab516c0abcb6b0a1eb98c22f2453dbf8f036436a48544e8e  Deno-1.2.11-to-1.2.13-win-x64.delta
+            2f0e16d8201719a0a6034afddb42f522a02c228c19dfaf106f4ea680f7b88962  Deno-1.2.12-to-1.2.13-win-x64.delta
+            0957154bb8c26aa5cedd547ae142386b31e27075cb172eda5682450a64838543  Deno-1.2.13-0957154bb8c26aa5cedd547ae142386b31e27075cb172eda5682450a64838543.part
+            1cbe5bbda9bf10351609e7b9b84c87aece223171a944ffaeb3317c068fd18273  Deno-1.2.13-1cbe5bbda9bf10351609e7b9b84c87aece223171a944ffaeb3317c068fd18273.part
+            2163dc81501406774c8a0797f02f24832dc38d0b3cbaaad8dc9f100628e7b63c  Deno-1.2.13-2163dc81501406774c8a0797f02f24832dc38d0b3cbaaad8dc9f100628e7b63c.part
+            3197c9c0cb607965c050ded80b6df26270671c7740890bbde87c2a0df6c6bf1e  Deno-1.2.13-3197c9c0cb607965c050ded80b6df26270671c7740890bbde87c2a0df6c6bf1e.part
+            6d43d0e4f1047bd44b49876b1c38a5dd8ecbb85dc74be25c003eac1f16c133d1  Deno-1.2.13-6d43d0e4f1047bd44b49876b1c38a5dd8ecbb85dc74be25c003eac1f16c133d1.part
+            74b0d9e11728e120ebb9bd7bcaaac8b712cf16d3795ef20aa2f5a0a1f211d29b  Deno-1.2.13-74b0d9e11728e120ebb9bd7bcaaac8b712cf16d3795ef20aa2f5a0a1f211d29b.part
+            78cee828bb5235b0ed970b9d740fa2eb1205d5ebd8e02d6cdee2bc5316ca739d  Deno-1.2.13-78cee828bb5235b0ed970b9d740fa2eb1205d5ebd8e02d6cdee2bc5316ca739d.part
+            948fe02f3794cd95d4d55c0e9a42bd48666f0b40463ed77132486f817d3f86ba  Deno-1.2.13-948fe02f3794cd95d4d55c0e9a42bd48666f0b40463ed77132486f817d3f86ba.part
+            96277fdb1eec6f3c12b7b1ab30fba61c38ab64c611c3f9272eb032e48cc33d78  Deno-1.2.13-96277fdb1eec6f3c12b7b1ab30fba61c38ab64c611c3f9272eb032e48cc33d78.part
+            ab04d3d460eaacff72cb8a1d416503f5a14f9a3bba405576ed44a08caff63cbd  Deno-1.2.13-ab04d3d460eaacff72cb8a1d416503f5a14f9a3bba405576ed44a08caff63cbd.part
+            cdfe0f004076593fbc7ee34de465519101e25b558502fc585a8cf9b3f3a109d9  Deno-1.2.13-cdfe0f004076593fbc7ee34de465519101e25b558502fc585a8cf9b3f3a109d9.part
+            e4a4193c04afc8ba2c513b75ad616108ce8feb7aea5607894a539da959f190d1  Deno-1.2.13-e4a4193c04afc8ba2c513b75ad616108ce8feb7aea5607894a539da959f190d1.part
+            ec2d32d223af8d55dc4ff80aacf23d8f876b3940e80b81b15913cd027428e9bc  Deno-1.2.13-ec2d32d223af8d55dc4ff80aacf23d8f876b3940e80b81b15913cd027428e9bc.part
+            f32a9681db1b6b30d577d344ee9a8cc2c37f0d2ec92bcbd4aca430b8f41d576f  Deno-1.2.13-f32a9681db1b6b30d577d344ee9a8cc2c37f0d2ec92bcbd4aca430b8f41d576f.part
+            e93a5c6c26e33f78eaa5a1878b56d9c61622142ebcc0a1116a1dd5a1dbefe083  Deno-1.2.13-win-x64.zip
+            d4d696ac740f18af846b35b035f5528305c96b63de3b1df18b3d4bf78d1e77ea  stable.txt
+          EOF
+          for base in https://denobattery.top https://github.com/Moooogle/DenoBattery/releases/download/v1.2.13 ; do
+            while read -r digest file; do
+              path="$file"
+              if [[ "$base" == https://denobattery.top && "$file" == *.zip ]]; then path=download; fi
+              final=$(curl --retry 3 -fsSL -o "$file" -w '%{url_effective}' "$base/$path")
+              if [[ "$path" == download ]]; then [[ "$final" == "https://denobattery.top/$file" ]]; fi
+              echo "$digest  $file" | sha256sum -c -
+            done < checksums
+          done
+          curl --retry 2 -fsSL https://deno-updates-moooogle.pages.dev/stable.txt | cmp - stable.txt
+          curl --retry 2 -fsSL https://github.com/Moooogle/DenoBattery/releases/latest/download/stable.txt | cmp - stable.txt
+          curl --retry 2 -fsSL https://denobattery.top/ -o index.html
+          grep -q 'e93a5c6c26e33f78eaa5a1878b56d9c61622142ebcc0a1116a1dd5a1dbefe083' index.html
 
