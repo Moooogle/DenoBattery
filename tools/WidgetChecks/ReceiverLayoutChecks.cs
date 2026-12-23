@@ -100,6 +100,11 @@ static partial class UsbChecks
         var hfd = Packet(33,0,0xaa,0x10,0x18);
         var info = Packet(33,0,0x55,0x10,0x18); info[26]=76;
         var stale = info.ToArray(); stale[4]=0x18;
+        var f87 = Target(aula.Code,keyboard with {Product="AULA F87ProV2D Dongle"},sibling);
+        check(Replay(f87,(hfd,null),(hfd,info)) == 76 && Replay(f87,(hfd,null),(hfd,null)) == null &&
+            Replay(f87,(hfd,info)) == 76 && Replay(f87,(hfd,stale)) == null &&
+            Replay(f87,(hfd,hfd)) == null && Replay(aula,(hfd,null)) == null,
+            "F87ProV2 唤醒时只重试一次无回复查询，错页、回显和 MINI 60 不重试");
         check(Replay(aula,(hfd,info)) == 76 && Replay(aula,(hfd,stale)) == null &&
             UsbProfiles.Match(aula.Code,[sibling]) == null &&
             Target(aula.Code,keyboard,sibling).Profile.Protocol == BatteryProtocol.Sonix &&

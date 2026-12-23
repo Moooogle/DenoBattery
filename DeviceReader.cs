@@ -102,12 +102,14 @@ static partial class DeviceReader
             var collection = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength,model);
             if (code == "3554:FA09" && model == "2.4" && collection.Is(0xff02,2))
                 collection = collection with { B98Receiver = IsB98(inspect) };
-            if ((code is "2717:50A8" or "2717:50A9" or "258A:010C") && BatterySource(inspect,collection) is int source)
+            if ((code is "2717:50A8" or "2717:50A9" or "258A:010C" or "0C45:FEFE") && BatterySource(inspect,collection) is int source)
                 standard.Add((code,parent!,collection,source));
             ports.Add((code, parent ?? path, collection));
         }
 
         var targets = new List<UsbTarget>();
+        var fieldFallbacks = new Dictionary<UsbTarget,UsbTarget>();
+        var windowsSources = new List<ReceiverSource>();
         foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
@@ -118,6 +120,8 @@ static partial class DeviceReader
             RemoveInputFallback(devices,group.Key);
             devices.Add(device);
             candidates[id] = device;
+            if (group.First().Code is "1A2C:7FFF" or "25A7:FA70" or "2B89:0043")
+                windowsSources.Add(new(group.Key,device.Id,device.Kind));
         }
         // Prefer a standard battery field. Keep the connection row on any
         // mismatch and never send a request to an emulated input collection.
@@ -136,7 +140,7 @@ static partial class DeviceReader
                 !standard.Any(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase)) &&
                 DragonflyTarget(mouse, group.Select(x=>x.Port).ToArray()) is { } target) targets.Add(target);
         }
-        foreach (var group in standard.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in standard.Where(x => x.Code != "0C45:FEFE").GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
             if (candidates.TryGetValue("usb:" + group.Key, out var input) &&
                 StandardTarget(group.First().Code,input,group.Select(x => (x.Port,x.Type))) is { } target)
                 targets.Add(target);
@@ -146,6 +150,16 @@ static partial class DeviceReader
             if (targets.Any(t => t.Profile.Protocol == BatteryProtocol.StandardHid &&
                 string.Equals(t.InputId,"usb:" + group.Key,StringComparison.OrdinalIgnoreCase))) continue;
             var target = UsbProfiles.Match(group.First().Code, collections);
+            if (target?.Code == "0C45:FEFE" && target.Profile.Kind == DeviceKind.Keyboard)
+            {
+                var receiver = target.Reading(null);
+                windowsSources.Add(new(group.Key,receiver.Id,receiver.Kind));
+                // Keep working vendor reads. Some firmware may also expose a
+                // discrete HID battery value on another collection.
+                var fields = standard.Where(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase))
+                    .Select(x => (x.Port,x.Type));
+                if (StandardTarget(target.Code,receiver,fields) is { } battery) fieldFallbacks[target] = battery;
+            }
             if (group.First().Code == "32C2:0018" && UsbProfiles.HasKeyboardReceiver(collections))
             {
                 string name = collections.Any(p => InputIdentity.WirelessKeyboard(p.Product) == "Acer OKR232")
@@ -179,6 +193,11 @@ static partial class DeviceReader
         {
             var target = targets[i];
             var result = readings[i];
+            if (fieldFallbacks.TryGetValue(target,out var fallback) && !result.Any(d => d.HasReading))
+            {
+                var extra = await PollBounded(fallback);
+                if (extra.Length != 0) { target = fallback; result = extra; }
+            }
             var values = result.Where(d => d.Percent.HasValue && d.Age == ReadingAge.Current)
                 .Select(d => $"{d.Kind} {d.Percent}%");
             diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
@@ -187,6 +206,12 @@ static partial class DeviceReader
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
         }
+        Guid UsbOnlyContainer(string parent)
+        {
+            var id = ReceiverContainer(parent);
+            return bluetooth.HasContainer(id) ? Guid.Empty : id;
+        }
+        await FillReceiverLevels(devices,windowsSources,UsbOnlyContainer,ReadContainerBattery,diagnostic);
         return Finish();
     }
 

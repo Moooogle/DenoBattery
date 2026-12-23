@@ -9,6 +9,13 @@
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
 
+## 接收器的备用电量来源
+
+- 对已匹配的 `0C45:FEFE`、`1A2C:7FFF`、`25A7:FA70` 键盘和 `2B89:0043` 鼠标，已有读数优先。没有电量时，检查当前 USB 父设备和对应的 [Windows 设备容器](https://learn.microsoft.com/windows/apps/develop/devices-sensors/device-information-properties)是否提供 [System.Devices.BatteryLife](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterylife)。只接受同一在线设备提供的 0–100 单字节百分比，拒绝共享容器、已知蓝牙容器、读取中换设备和未知状态。设备路径及容器标识仅留在本机。
+- 标准 HID 增加 [RelativeStateOfCharge](https://www.usb.org/sites/default/files/pdcv11.pdf#page=37)（电池页 85，用法 64），仅接受逻辑范围 0–100 的单值。`0C45:FEFE` 厂商查询无读数时，也会检查同一物理设备上声明的标准电量字段。系统属性与 HID 备用路径以合成输入回归，不能据此声称具体固件提供这些字段。
+- [F87ProV2 的实测查询记录](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/aula_keyboard.py)指出休眠后首次请求可能无响应。仅当产品名和接口匹配、请求写入成功且未收到回复时再查一次。错页、回显及 MINI 60 HE PRO 不重试。[SMART875](https://github.com/wushuai0802/myfinder-device-battery/issues/3690) 和 [MINI 68 HE PRO](https://github.com/wushuai0802/myfinder-device-battery/issues/3609) 具有相同的九集合布局，需两个控制接口产品名一致才标注型号，不能套用 F87 查询。
+- [CompX 九集合记录](https://github.com/wushuai0802/myfinder-device-battery/issues/3718)显示 `25A7:FA70` 的输入报告 02 和 Feature 报告 06 均为 8 字节，与 [17 字节协议](https://github.com/battery-hub/battery-hub/blob/main/src/main/hid/drivers/kysona.js) 的报告 09 和 08 均不匹配。[同编号实测](https://github.com/battery-hub/battery-hub/issues/433)也未获得有效读数。未发现可据此实现的厂商电量读取方式。
+
 ## 1.2.12 新增范围与限制
 
 以下结果来自公开设备记录、协议报文和本地离线回放。电乃尚未在这些实物上逐台验证。

@@ -440,6 +440,18 @@ static partial class UsbProfiles
                 _ => null
             };
             if (model != null) profile = new(BatteryProtocol.HfdKeyboard,model,DeviceKind.Keyboard);
+            // These keyboards also use the nine-collection FEFE layout. The
+            // name alone does not justify switching to another vendor command.
+            else if (ports.Length == 9 && ports.Count(p => p.Interface(4) && p.Is(0xff59,0x61) &&
+                p.Duplex(65) && p.Feature == 0 && p.Product.Equals(port.Product,StringComparison.OrdinalIgnoreCase)) == 1)
+            {
+                profile = profile with { Model = port.Product.ToUpperInvariant() switch
+                {
+                    "MINI 68 HE PRO DONGLE" => "MINI 68 HE PRO",
+                    "SMART875" => "SMART875",
+                    _ => profile.Model
+                }};
+            }
         }
         if (code == "3554:FA09" && ports.Any(p => InputIdentity.IsF99(p.Product)))
             profile = profile with { Model = "AULA F99" };

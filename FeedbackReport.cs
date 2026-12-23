@@ -28,7 +28,7 @@ sealed class FeedbackReport
         "输入 / Input (?:" + Code + "|ACPI)  " + Function + "(?:, " + Function + "){0,2} -> " +
         "(?:(?:Mouse|Keyboard) / (?:Wired|Usb|BuiltIn|Dongle)|另查协议 / protocol|跳过 / skipped)|" +
         Code + "  (?:" + Code + "  [0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(?:  无电量协议 / no battery profile)?|无法读取接口信息 / unavailable|" +
-        "接口不匹配或不唯一 / skipped|(?:G2Ble|" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
+        "接口不匹配或不唯一 / skipped|(?:G2Ble|WindowsBattery|" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
         ")  (?:读取中 / pending|无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + @"){0,5})))\z");
 
     private static string WindowsVersion()
@@ -63,6 +63,8 @@ sealed class FeedbackReport
         ("1A2C:7FFF", "AULA S98") => "AULA S98",
         ("0C45:FEFE", "AULA F87PROV2") => "AULA F87ProV2",
         ("0C45:FEFE", "AULA MINI 60 HE PRO") => "AULA MINI 60 HE PRO",
+        ("0C45:FEFE", "MINI 68 HE PRO") => "MINI 68 HE PRO",
+        ("0C45:FEFE", "SMART875") => "SMART875",
         ("0C45:FEFE", "AJAZZ AK980 PRO") => "AJAZZ AK980 PRO",
         ("0C45:FEFE", "AJAZZ AK820MAX") => "AJAZZ AK820MAX",
         ("7768:642C", "INPHIC") => "Inphic",

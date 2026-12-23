@@ -16,6 +16,8 @@ sealed class BluetoothReadings
 
     private readonly Dictionary<string, Entry> entries = new(StringComparer.OrdinalIgnoreCase);
 
+    internal bool HasContainer(Guid id) => entries.ContainsKey("bluetooth:" + id);
+
     public void Observe(string id, string nodeId, DeviceKind? kind, string name, int? level,
         bool explicitKind = false)
     {

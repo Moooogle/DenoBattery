@@ -291,7 +291,10 @@ static partial class DeviceReader
                 }
                 return await Receive(accept, timeout.Token);
             }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return null; }
+            // Receive handles its own deadline. A timed-out write must not
+            // look like a successful F87 wake query with a silent reply.
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested &&
+                target.Profile.Model != "AULA F87ProV2") { return null; }
         }
 
         async Task<byte[]?> Receive(Func<byte[], bool> accept, CancellationToken token)

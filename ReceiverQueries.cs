@@ -10,7 +10,18 @@ static partial class UsbQueries
             return await AjazzKeyboardStatus(d,send);
         var ask = Frame(33,0,0xaa,0x10,0x18);
         if (x87) ask[7] = 1;
-        var page = await send(ask,b => b.Length == 33 && Starts(b,0,0x55,0x10,0x18,0),600);
+        bool received = false;
+        bool Status(byte[] b)
+        {
+            if (b.Length != 0) received = true;
+            return b.Length == 33 && Starts(b,0,0x55,0x10,0x18,0);
+        }
+        var page = await send(ask,Status,600);
+        // On wake an F87ProV2 may accept the write and miss the first page.
+        // Retry silence once, never a rejected page or a different FEFE model.
+        if (page == null && !received && d.Code == "0C45:FEFE" && d.Profile.Model == "AULA F87ProV2" &&
+            d.Port.Product.Equals("AULA F87ProV2D Dongle",StringComparison.OrdinalIgnoreCase))
+            page = await send(ask,Status,600);
         if (x87 && (page == null || page[5] == 0 && page.Skip(21).Take(5).All(x => x == 0)))
         {
             var fallback = await SonixStatus(send);

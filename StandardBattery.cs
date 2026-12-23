@@ -22,7 +22,8 @@ static partial class DeviceReader
         [FieldOffset(44)] public int Max;
         [FieldOffset(56)] public ushort Usage;
 
-        public readonly bool Valid => (Page == 6 && Usage == 0x20 || Page == 0x85 && Usage == 0x66) &&
+        public readonly bool Valid => (Page == 6 && Usage == 0x20 || Page == 0x85 &&
+            (Usage == 0x66 || Usage == 0x64 && Max == 100)) &&
             Alias == 0 && Range == 0 && Absolute == 1 && Count == 1 && Bits is >= 7 and <= 16 &&
             Min == 0 && (Max == 100 || Max == 255 && Bits >= 8);
         public readonly int? Percent(uint value) =>
@@ -43,6 +44,9 @@ static partial class DeviceReader
             return HidP_GetSpecificValueCaps(type, page, 0, usage, out item, ref count, data) == HidSuccess &&
                 count == 1 && item.Page == page && item.Usage == usage && item.Valid;
         }
+        // RelativeStateOfCharge is already expressed as a percentage.
+        // Do not scale a 0..255 value or use AbsoluteStateOfCharge here.
+        if (Find(0x85, 0x64, out value)) return true;
         bool strength = Find(6, 0x20, out value);
         bool charge = Find(0x85, 0x66, out var alternate);
         if (charge) value = alternate;
