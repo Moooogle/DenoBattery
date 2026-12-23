@@ -1,0 +1,59 @@
+name: Deno 1.2.14 Windows package check
+on:
+  push:
+    branches: [verify/windows-1.2.14-93895242]
+permissions: {}
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate the Compact package and launch both skins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest 'https://7ace5b65.deno-updates-moooogle.pages.dev/download' -OutFile package.zip -MaximumRetryCount 2
+          if ((Get-FileHash package.zip -Algorithm SHA256).Hash -ne '93895242897ca74e078f262fc1857aaa982a5655b66de0792b12e9d85beaffaa') { throw 'ZIP mismatch' }
+          Expand-Archive package.zip '电乃 Compact'
+          Set-Location '电乃 Compact'
+          $exe = (Resolve-Path DenoBattery.exe).Path
+          if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3) -ne '1.2.14') { throw 'Version mismatch' }
+          $prefs = 'HKCU:\Software\DenoBattery'
+          New-Item $prefs -Force | Out-Null
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class WidgetTest {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+            public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")]
+            public static extern bool GetWindowRect(IntPtr h, out Box rect);
+            public struct Box { public int Left, Top, Right, Bottom; }
+          }
+          '@
+          foreach ($small in 1,0) {
+          New-ItemProperty -Path $prefs -Name Compact -Value $small -PropertyType DWord -Force | Out-Null
+          foreach ($skin in 'christmas','original') {
+            Set-ItemProperty -Path $prefs -Name Skin -Value $skin
+            $p = Start-Process $exe -ArgumentList '--demo' -PassThru
+            $runtime = if ($small) { 16500 } else { 3800 }
+            if ($p.WaitForExit($runtime)) { throw "$skin exited early" }
+            $h = [WidgetTest]::FindWindow('DenoBattery.Widget',$null)
+            $rect = [WidgetTest+Box]::new()
+            if (![WidgetTest]::GetWindowRect($h,[ref]$rect)) { throw 'Widget window missing' }
+            $w = $rect.Right - $rect.Left
+            $ht = $rect.Bottom - $rect.Top
+            Write-Host "$skin compact=$small width=$w height=$ht"
+            if ($small -and ($w -ne 224 -or $ht -ne 124)) { throw 'Unexpected compact size' }
+            if (!$small -and ($w -ne 376 -or $ht -ne 293)) { throw 'Unexpected standard size' }
+            $probe = Start-Process $exe -PassThru
+            if (!$probe.WaitForExit(12000) -or $probe.ExitCode -ne 0) { throw 'Widget not visible' }
+            $quit = Start-Process $exe -ArgumentList '--quit' -Wait -PassThru
+            if ($quit.ExitCode -ne 0 -or !$p.WaitForExit(12000) -or $p.ExitCode -ne 0) { throw "$skin could not quit" }
+            if ((Get-ItemProperty -Path $prefs).Skin -ne $skin) { throw 'Lost skin preference' }
+            if (Test-Path "$env:LOCALAPPDATA\DenoBattery\startup.log") { throw 'Startup error' }
+            Write-Host "PASS: $skin, window size, visible widget, tray exit"
+          }
+
+          }
+
