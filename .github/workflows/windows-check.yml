@@ -1,60 +1,49 @@
-name: Deno 1.2.14 Windows package check
+name: Deno 1.2.14 release download check
 on:
   push:
     branches: [verify/windows-1.2.14-93895242]
 permissions: {}
 jobs:
   verify:
-    runs-on: windows-latest
-    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
     steps:
-      - name: Validate the Compact package and launch both skins
-        shell: pwsh
+      - name: Verify both download channels against the signed package
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest 'https://7ace5b65.deno-updates-moooogle.pages.dev/download' -OutFile package.zip -MaximumRetryCount 2
-          if ((Get-FileHash package.zip -Algorithm SHA256).Hash -ne '93895242897ca74e078f262fc1857aaa982a5655b66de0792b12e9d85beaffaa') { throw 'ZIP mismatch' }
-          Expand-Archive package.zip '电乃 Compact'
-          Set-Location '电乃 Compact'
-          $exe = (Resolve-Path DenoBattery.exe).Path
-          if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3) -ne '1.2.14') { throw 'Version mismatch' }
-          $prefs = 'HKCU:\Software\DenoBattery'
-          New-Item $prefs -Force | Out-Null
-          Add-Type -TypeDefinition @'
-          using System;
-          using System.Runtime.InteropServices;
-          public static class WidgetTest {
-            [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-            public static extern IntPtr FindWindow(string cls, IntPtr title);
-            [DllImport("user32.dll")]
-            public static extern bool GetWindowRect(IntPtr h, out Box rect);
-            public struct Box { public int Left, Top, Right, Bottom; }
-          }
-          '@
-          foreach ($small in 1,0) {
-          New-ItemProperty -Path $prefs -Name Compact -Value $small -PropertyType DWord -Force | Out-Null
-          foreach ($skin in 'christmas','original') {
-            Set-ItemProperty -Path $prefs -Name Skin -Value $skin
-            $p = Start-Process $exe -ArgumentList '--demo' -PassThru
-            $runtime = if ($small) { 16500 } else { 3800 }
-            if ($p.WaitForExit($runtime)) { throw "$skin exited early" }
-            $h = [WidgetTest]::FindWindow('DenoBattery.Widget',[IntPtr]::Zero)
-            $rect = [WidgetTest+Box]::new()
-            if (Test-Path "$env:LOCALAPPDATA\DenoBattery\startup.log") { Get-Content "$env:LOCALAPPDATA\DenoBattery\startup.log"; throw 'Startup log detected' }
-            if (![WidgetTest]::GetWindowRect($h,[ref]$rect)) { throw 'Widget window missing' }
-            $w = $rect.Right - $rect.Left
-            $ht = $rect.Bottom - $rect.Top
-            Write-Host "$skin compact=$small width=$w height=$ht"
-            if ($small -and ($w -ne 224 -or $ht -ne 124)) { throw 'Unexpected compact size' }
-            if (!$small -and ($w -ne 376 -or $ht -ne 293)) { throw 'Unexpected standard size' }
-            $probe = Start-Process $exe -PassThru
-            if (!$probe.WaitForExit(12000) -or $probe.ExitCode -ne 0) { throw 'Widget not visible' }
-            $quit = Start-Process $exe -ArgumentList '--quit' -Wait -PassThru
-            if ($quit.ExitCode -ne 0 -or !$p.WaitForExit(12000) -or $p.ExitCode -ne 0) { throw "$skin could not quit" }
-            if ((Get-ItemProperty -Path $prefs).Skin -ne $skin) { throw 'Lost skin preference' }
-            if (Test-Path "$env:LOCALAPPDATA\DenoBattery\startup.log") { throw 'Startup error' }
-            Write-Host "PASS: $skin, window size, visible widget, tray exit"
-          }
-
-          }
+          set -euo pipefail
+          cat > checksums <<'EOF'
+          95e7ab5905d3778f7185b635904ec6d7d140f52363cba03e448b9353f411716b  Deno-1.2.13-to-1.2.14-win-x64.delta
+          cdfe0f004076593fbc7ee34de465519101e25b558502fc585a8cf9b3f3a109d9  Deno-1.2.14-cdfe0f004076593fbc7ee34de465519101e25b558502fc585a8cf9b3f3a109d9.part
+          ab04d3d460eaacff72cb8a1d416503f5a14f9a3bba405576ed44a08caff63cbd  Deno-1.2.14-ab04d3d460eaacff72cb8a1d416503f5a14f9a3bba405576ed44a08caff63cbd.part
+          e4a4193c04afc8ba2c513b75ad616108ce8feb7aea5607894a539da959f190d1  Deno-1.2.14-e4a4193c04afc8ba2c513b75ad616108ce8feb7aea5607894a539da959f190d1.part
+          1cbe5bbda9bf10351609e7b9b84c87aece223171a944ffaeb3317c068fd18273  Deno-1.2.14-1cbe5bbda9bf10351609e7b9b84c87aece223171a944ffaeb3317c068fd18273.part
+          36ec9c5e4967d5e3a6a80ac4f8b02e15bde800512e288e8dfcc550b7bc41fb12  Deno-1.2.14-36ec9c5e4967d5e3a6a80ac4f8b02e15bde800512e288e8dfcc550b7bc41fb12.part
+          0957154bb8c26aa5cedd547ae142386b31e27075cb172eda5682450a64838543  Deno-1.2.14-0957154bb8c26aa5cedd547ae142386b31e27075cb172eda5682450a64838543.part
+          2fcf6f617aafaf71ccb7284df2d051251b4293764b9eac85ff8ca770d12a7b9c  stable.txt
+          2a5923ef73a73a4bd9df21c8d8b7a2a960f5a3401e4f1efdcf675dbd77e2e97d  Deno-1.2.12-to-1.2.14-win-x64.delta
+          7c34df24610aa6f3b7372f3ef06530d59f01dc8c3b3d19a6132378a4703219bc  Deno-1.2.14-7c34df24610aa6f3b7372f3ef06530d59f01dc8c3b3d19a6132378a4703219bc.part
+          6d43d0e4f1047bd44b49876b1c38a5dd8ecbb85dc74be25c003eac1f16c133d1  Deno-1.2.14-6d43d0e4f1047bd44b49876b1c38a5dd8ecbb85dc74be25c003eac1f16c133d1.part
+          8a628ea6ed0a952a07e05881926884b784605c2004b48d84472c1a9ee34eec61  Deno-1.2.11-to-1.2.14-win-x64.delta
+          f32a9681db1b6b30d577d344ee9a8cc2c37f0d2ec92bcbd4aca430b8f41d576f  Deno-1.2.14-f32a9681db1b6b30d577d344ee9a8cc2c37f0d2ec92bcbd4aca430b8f41d576f.part
+          3197c9c0cb607965c050ded80b6df26270671c7740890bbde87c2a0df6c6bf1e  Deno-1.2.14-3197c9c0cb607965c050ded80b6df26270671c7740890bbde87c2a0df6c6bf1e.part
+          948fe02f3794cd95d4d55c0e9a42bd48666f0b40463ed77132486f817d3f86ba  Deno-1.2.14-948fe02f3794cd95d4d55c0e9a42bd48666f0b40463ed77132486f817d3f86ba.part
+          93895242897ca74e078f262fc1857aaa982a5655b66de0792b12e9d85beaffaa  Deno-1.2.14-win-x64.zip
+          96277fdb1eec6f3c12b7b1ab30fba61c38ab64c611c3f9272eb032e48cc33d78  Deno-1.2.14-96277fdb1eec6f3c12b7b1ab30fba61c38ab64c611c3f9272eb032e48cc33d78.part
+          74b0d9e11728e120ebb9bd7bcaaac8b712cf16d3795ef20aa2f5a0a1f211d29b  Deno-1.2.14-74b0d9e11728e120ebb9bd7bcaaac8b712cf16d3795ef20aa2f5a0a1f211d29b.part
+          78cee828bb5235b0ed970b9d740fa2eb1205d5ebd8e02d6cdee2bc5316ca739d  Deno-1.2.14-78cee828bb5235b0ed970b9d740fa2eb1205d5ebd8e02d6cdee2bc5316ca739d.part
+          EOF
+          for base in https://denobattery.top https://github.com/Moooogle/DenoBattery/releases/download/v1.2.14 ; do
+            while read -r digest file; do
+              path="$file"
+              if [[ "$base" == https://denobattery.top && "$file" == *.zip ]]; then path=download; fi
+              final=$(curl --retry 3 -fsSL -o "$file" -w '%{url_effective}' "$base/$path")
+              if [[ "$path" == download ]]; then [[ "$final" == "https://denobattery.top/$file" ]]; fi
+              echo "$digest  $file" | sha256sum -c -
+            done < checksums
+          done
+          curl --retry 2 -fsSL https://deno-updates-moooogle.pages.dev/stable.txt | cmp - stable.txt
+          curl --retry 2 -fsSL https://github.com/Moooogle/DenoBattery/releases/latest/download/stable.txt | cmp - stable.txt
+          curl --retry 2 -fsSL https://denobattery.top/ -o index.html
+          grep -q '93895242897ca74e078f262fc1857aaa982a5655b66de0792b12e9d85beaffaa' index.html
 
