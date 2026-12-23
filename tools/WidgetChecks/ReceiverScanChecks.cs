@@ -72,15 +72,20 @@ static partial class UsbChecks
                 calls.Add(target.Profile.Protocol);
                 if (target.Profile.Protocol == BatteryProtocol.StandardHid)
                     return Task.FromResult(new DeviceReader.PollResult(standard.HasValue ?
-                        [new(target.InputId!,"",target.Profile.Kind,standard)] : [],deferred));
-                return Task.FromResult(new DeviceReader.PollResult(Session(target,q => target.Profile.Protocol switch
+                        [new(target.InputId!,"",target.Profile.Kind,standard)] : [],deferred,
+                        deferred ? new(Issue:ProbeIssue.Cooldown) : standard.HasValue ?
+                            new(ProbeReply.Matched,(ushort)target.Port.Input) : new(Issue:ProbeIssue.ReadFailed)));
+                var probe = new ProbeObservation();
+                var values = Session(target,q => target.Profile.Protocol switch
                 {
                     BatteryProtocol.Hs6209 when q!.SequenceEqual(Packet(8,0xb5,1)) => [Packet(8,0xb5,1,1,88)],
                     BatteryProtocol.DragonflyStatus when q![1]==0xfd => [Packet(21,8,0xfd,0,1,2,3,4,5,6,0,1,0,14,0xd6)],
                     BatteryProtocol.DragonflyStatus when q![1]==2 => [Packet(21,8,2,0,0,4,0,1,69,0,0xab)],
-                    BatteryProtocol.Sonix => [],
+                    BatteryProtocol.Sonix => [Packet(33,0xde,0xad,0xbe,0xef)],
                     _ => throw new Exception("Unexpected USB query")
-                })));
+                },observation:probe);
+                if (!values.Any(d=>d.HasReading)) probe.Fail(ProbeIssue.NoValue);
+                return Task.FromResult(new DeviceReader.PollResult(values,Evidence:probe.Evidence));
             }
             DeviceReader.ReadReceivers(scan,Poll,Container,(parent,_)=>Task.FromResult(
                 osReading==null ? os : osReading(parent)),trace.Add).GetAwaiter().GetResult();
@@ -98,6 +103,9 @@ static partial class UsbChecks
         var combined = Make(aula,hsMouse);
         check(Scan(combined,os:0) is [{Percent:88},{Percent:0,ShowReceiver:false}] && calls is [BatteryProtocol.Hs6209],
             "无线键盘从本机系统属性取得零电量时保留独立鼠标读数，不访问键盘厂商端点");
+        var zero = FeedbackReport.Build(combined.Devices.ToArray(),trace.ToArray());
+        check(zero.Contains("WindowsBattery  Keyboard 0%") && zero.Contains("Mouse 88%  reply=Matched bytes=8 issue=None") &&
+            !zero.Contains("fixture"),"空说明反馈可区分 Windows 的真实零值与独立鼠标的 8 字节模拟应答");
         var twins = Make(aula);
         string other = Parent(aula).Replace("fixture","second");
         foreach (var (code,_,port) in twins.Shared.ToArray())
@@ -149,6 +157,12 @@ static partial class UsbChecks
                 code+" 标准读取失败且接收器身份不明时不追加厂商命令");
             var miss = WithField();
             var rows = Scan(miss);
+            var feedback = FeedbackReport.Build(miss.Devices.ToArray(),trace.ToArray());
+            check(feedback.Contains("StandardHid  无有效读数 / no valid reply  reply=None bytes=0 issue=ReadFailed") &&
+                feedback.Contains(code==green ? "Mouse 88%  reply=Matched bytes=8" : "Mouse 69%  reply=Matched bytes=21") &&
+                (code==green || feedback.Contains("Sonix  无有效读数 / no valid reply  reply=Rejected bytes=33 issue=NoValue")) &&
+                !feedback.Contains("DEAD") && !feedback.Contains("fixture"),
+                code+" 反馈保留主协议失败与备用读取结果，拒绝的键盘报文只保留长度和状态");
             check(rows[0].Id==Row(code) && rows[0].Percent==(code==green?88:69) && rows[1].ShowReceiver && rows[1].Percent==null &&
                 trace.Any(l=>l.StartsWith(code+"  StandardHid") && l.Contains("no valid reply")) &&
                 trace.Any(l=>l.StartsWith(code+"  ") && l.Contains("Mouse ")) &&

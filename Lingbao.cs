@@ -59,28 +59,37 @@ static partial class DeviceReader
     internal static bool LingbaoField(BatteryCaps field) =>
         field.Report == 15 && field.Bits == 8 && field.Count == 32 && field.Range == 0 && field.Alias == 0;
 
-    static BatteryDevice ReadLingbao(UsbTarget target)
+    static BatteryDevice ReadLingbao(UsbTarget target, ProbeObservation observation)
     {
+        BatteryDevice Miss(ProbeIssue issue) { observation.Fail(issue); return target.Reading(null); }
         using var handle = CreateFileW(target.Port.Path,0,3,0,3,0,0);
-        if (handle.IsInvalid || !HidD_GetPreparsedData(handle,out var data)) return target.Reading(null);
+        if (handle.IsInvalid) return Miss(ProbeIssue.OpenFailed);
+        if (!HidD_GetPreparsedData(handle,out var data)) return Miss(ProbeIssue.Descriptor);
         try
         {
             ushort count = 1;
             if (HidP_GetCaps(data,out var caps) != HidSuccess || caps.FeatureButtons != 0 || caps.FeatureValues != 1 ||
                 caps.FeatureLength != 33 || caps.UsagePage != 0xff00 || caps.Usage != 1 ||
                 HidP_GetValueCaps(FeatureReport,out var field,ref count,data) != HidSuccess ||
-                count != 1 || !LingbaoField(field)) return target.Reading(null);
+                count != 1 || !LingbaoField(field)) return Miss(ProbeIssue.Descriptor);
         }
         finally { HidD_FreePreparsedData(data); }
         byte[]? Read()
         {
             var buffer = new byte[33];
             buffer[0] = 15;
-            return HidD_GetFeature(handle,buffer,buffer.Length) ? buffer : null;
+            if (!HidD_GetFeature(handle,buffer,buffer.Length)) { observation.Fail(ProbeIssue.ReadFailed); return null; }
+            observation.Observe(buffer.Length,LingbaoIdentity(buffer) ? ProbeReply.Matched : ProbeReply.Rejected);
+            return buffer;
         }
-        return LingbaoSample(target,Read,request => LingbaoRefresh(target,
-            () => HidD_SetFeature(handle,request,request.Length),
-            Stopwatch.GetTimestamp() / Math.Max(1L, Stopwatch.Frequency / 1000)),Thread.Sleep);
+        var reading = LingbaoSample(target,Read,request => {
+            bool sent = LingbaoRefresh(target,() => HidD_SetFeature(handle,request,request.Length),
+                Stopwatch.GetTimestamp() / Math.Max(1L, Stopwatch.Frequency / 1000));
+            if (!sent) observation.Fail(ProbeIssue.WriteFailed);
+            return sent;
+        },Thread.Sleep);
+        if (reading.Age == ReadingAge.Historical) observation.Observe(33,ProbeReply.Cached);
+        return reading;
     }
 
     [DllImport("hid.dll",ExactSpelling = true)]

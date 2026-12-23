@@ -18,9 +18,38 @@ static partial class DeviceReader
     public static async Task<(BatteryDevice[] Devices, string[] Trace)> ReadAsync()
     {
         // Keep the completed scan with its own decisions. Opening feedback never polls hardware.
-        var trace = new List<string>();
-        var devices = await ScanAsync(line => { if (trace.Count < 100) trace.Add(line); }, false);
-        return (devices, trace.ToArray());
+        var trace = new ScanTrace();
+        var devices = await ScanAsync(trace.Add, false);
+        return (devices, trace.Snapshot());
+    }
+
+    // A hub with many collections must not crowd the actual battery results out.
+    internal sealed class ScanTrace
+    {
+        readonly List<string> details = [], results = [];
+        public void Add(string line)
+        {
+            var list = line.Contains("  reply=") || line.Contains("  WindowsBattery  ") ||
+                line.Contains("  G2Ble  ") ? results : details;
+            if (list.Count < 100) list.Add(line);
+        }
+        public string[] Snapshot() => results.Concat(details).Take(100).ToArray();
+    }
+
+    // Extract only a two-digit interface number from the hardware segment.
+    // Never search the suffix, which may contain a device instance or serial.
+    internal static string InterfaceTag(string path)
+    {
+        int start = path.IndexOf('#') + 1;
+        if (start == 0) return "";
+        int end = path.IndexOf('#',start);
+        int pos = start + 17;
+        if (end < pos + 6 || !path.Substring(start,4).Equals("VID_",StringComparison.OrdinalIgnoreCase) ||
+            UsbProfiles.HardwareId(path.Substring(start,17)) == null ||
+            string.Compare(path,pos,"&MI_",0,4,StringComparison.OrdinalIgnoreCase) != 0 ||
+            (pos + 6 < end && path[pos+6] != '&') ||
+            !Uri.IsHexDigit(path[pos+4]) || !Uri.IsHexDigit(path[pos+5])) return "";
+        return "  MI_" + path.Substring(pos+4,2).ToUpperInvariant();
     }
 
     public static async Task<BatteryDevice[]> ScanAsync(Action<string> diagnostic, bool usbOnly = true)
@@ -67,8 +96,8 @@ static partial class DeviceReader
                 continue;
             }
             diagnostic($"{id}  {caps.UsagePage:X4}:{caps.Usage:X4}  " +
-                $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" +
-                (code == null && !(id == "391D:1A37" && caps.UsagePage == 0xff04 && caps.Usage == 1)
+                $"{caps.InputLength}/{caps.OutputLength}/{caps.FeatureLength}" + InterfaceTag(path) +
+                (code == null && !shared && !g2
                     ? "  无电量协议 / no battery profile" : ""));
             if (code == null && !g2 && !shared && !inputIds.Contains(id)) continue;
             string? parent = UsbParent(path);
@@ -143,7 +172,11 @@ static partial class DeviceReader
             if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70") &&
                 devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
             var device = UsbProfiles.SharedInput(group.First().Code, id, group.Select(x => x.Port).ToArray());
-            if (device == null) continue;
+            if (device == null)
+            {
+                diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
+                continue;
+            }
             RemoveInputFallback(devices,group.Key);
             devices.Add(device);
             candidates[id] = device;
@@ -214,29 +247,33 @@ static partial class DeviceReader
             targets.Add(target);
         }
         RetainNotifications(targets);
-        async Task<(UsbTarget Target,PollResult Sample)> ReadOne(UsbTarget target)
+        static string Describe(UsbTarget target,PollResult sample)
+        {
+            var values = sample.Values.Where(d => d.Percent.HasValue && d.Age == ReadingAge.Current)
+                .Select(d => $"{d.Kind} {d.Percent}%");
+            var result = string.Join(", ", values.DefaultIfEmpty(sample.Deferred ? "读取中 / pending" : "无有效读数 / no valid reply"));
+            return $"{target.Code}  {target.Profile.Protocol}  {result}  {sample.Evidence.Summary}";
+        }
+        async Task<(UsbTarget Target,PollResult Sample,string First,string? Second)> ReadOne(UsbTarget target)
         {
             var first = await poll(target);
+            string summary = Describe(target,first);
             if (first.Deferred || !fallbacks.TryGetValue(target,out var fallback) || first.Values.Any(d => d.HasReading))
-                return (target,first);
+                return (target,first,summary,null);
             var extra = await poll(fallback);
-            return extra.Values.Length == 0 ? (target,first) : (fallback,extra);
+            string second = Describe(fallback,extra);
+            return extra.Values.Length == 0 ? (target,first,summary,second) : (fallback,extra,summary,second);
         }
         var readings = await Task.WhenAll(targets.Select(ReadOne));
-        for (int i = 0; i < readings.Length; i++)
+        foreach (var (target,sample,first,second) in readings)
         {
-            var (target,sample) = readings[i];
             var result = sample.Values;
             // A busy handle or a cooldown isn't a failed measurement. Let
             // history age normally instead of replacing it via another source.
             if (sample.Deferred)
                 windowsSources.RemoveAll(s => s.Id.Equals(target.InputId ?? target.Port.Path,StringComparison.OrdinalIgnoreCase));
-            if (target != targets[i])
-                diagnostic($"{targets[i].Code}  {targets[i].Profile.Protocol}  无有效读数 / no valid reply");
-            var values = result.Where(d => d.Percent.HasValue && d.Age == ReadingAge.Current)
-                .Select(d => $"{d.Kind} {d.Percent}%");
-            diagnostic($"{target.Code}  {target.Profile.Protocol}  " +
-                string.Join(", ", values.DefaultIfEmpty(sample.Deferred ? "读取中 / pending" : "无有效读数 / no valid reply")));
+            diagnostic(first);
+            if (second != null) diagnostic(second);
             if (target.InputId != null && result.Length != 0)
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);

@@ -6,14 +6,16 @@ static partial class UsbChecks
 {
     // Feed successive input reports through the production predicate, including
     // multi-report bursts. Each exchange must reject truncated packets.
-    static BatteryDevice[] Session(UsbTarget d, Func<byte[]?,byte[][]> reply, List<byte[]>? writes = null)
+    static BatteryDevice[] Session(UsbTarget d, Func<byte[]?,byte[][]> reply, List<byte[]>? writes = null,
+        ProbeObservation? observation = null)
     {
         Task<byte[]?> Send(byte[]? q, Func<byte[],bool> match, int timeout)
         {
             if (timeout <= 0 || match([]) || match([0])) throw new Exception("Short report " + d.Code);
             if (q != null && q.Length != (d.Feature ? d.Port.Feature : d.Port.Output))
                 throw new Exception("Bad request length " + d.Code);
-            foreach (var b in reply(q)) if (match(b)) return Task.FromResult<byte[]?>(b);
+            foreach (var b in reply(q))
+                if (observation?.Match(b,match) ?? match(b)) return Task.FromResult<byte[]?>(b);
             return Task.FromResult<byte[]?>(null);
         }
         Task<bool> Write(byte[] q)

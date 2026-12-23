@@ -53,25 +53,37 @@ static partial class DeviceReader
     {
         if (sources.Count == 0) return;
         var groups = sources.GroupBy(s => container(s.Parent)).ToArray();
-        var pending = new List<Task<(ReceiverSource Source, Guid Id, int? Level)>>();
+        var pending = new List<Task<(ReceiverSource Source, Guid Id, int? Level, ProbeIssue Issue)>>();
+        void Miss(ReceiverSource source, ProbeIssue issue)
+        {
+            if (UsbProfiles.HardwareId(source.Parent) is string code)
+                diagnostic($"{code}  WindowsBattery  无有效读数 / no valid reply  {new ProbeEvidence(Issue:issue).Summary}");
+        }
         foreach (var group in groups)
         {
             if (group.Key == Guid.Empty || group.Key == SystemContainer || group.Count() != 1 ||
-                devices.Any(d => d.Id.Equals("bluetooth:" + group.Key,StringComparison.OrdinalIgnoreCase))) continue;
+                devices.Any(d => d.Id.Equals("bluetooth:" + group.Key,StringComparison.OrdinalIgnoreCase)))
+            {
+                foreach (var item in group.Where(s => devices.Any(d => Matches(d,s))))
+                    Miss(item,group.Key == Guid.Empty ? ProbeIssue.Unavailable : ProbeIssue.Ambiguous);
+                continue;
+            }
             var source = group.Single();
             if (!devices.Any(d => Matches(d,source))) continue;
             pending.Add(TryRead(source,group.Key));
         }
-        foreach (var (source,id,level) in await Task.WhenAll(pending))
+        foreach (var (source,id,level,issue) in await Task.WhenAll(pending))
         {
-            if (container(source.Parent) != id) continue;
+            if (container(source.Parent) != id) { Miss(source,ProbeIssue.Changed); continue; }
             int index = devices.FindIndex(d => Matches(d,source));
             if (index < 0) continue;
             string code = UsbProfiles.HardwareId(source.Parent)!;
-            diagnostic($"{code}  WindowsBattery  " +
-                (level is >= 0 and <= 100 ? $"{source.Kind} {level}%" : "无有效读数 / no valid reply"));
             if (level is >= 0 and <= 100)
+            {
+                diagnostic($"{code}  WindowsBattery  {source.Kind} {level}%");
                 devices[index] = devices[index] with {Percent=level,ShowReceiver=false};
+            }
+            else Miss(source,issue);
         }
 
         static bool Matches(BatteryDevice d,ReceiverSource source) =>
@@ -81,10 +93,10 @@ static partial class DeviceReader
             (source.Kind == DeviceKind.Keyboard && UsbProfiles.HardwareId(source.Parent) is "25A7:FA70" or "1A2C:7FFF" or "0C45:FEFE" ||
              source.Kind == DeviceKind.Mouse && UsbProfiles.HardwareId(source.Parent) == "2B89:0043");
 
-        async Task<(ReceiverSource,Guid,int?)> TryRead(ReceiverSource source,Guid id)
+        async Task<(ReceiverSource,Guid,int?,ProbeIssue)> TryRead(ReceiverSource source,Guid id)
         {
-            try { return (source,id,await read(source.Parent,id)); }
-            catch (Exception) { return (source,id,null); } // Older Windows, timeout, device removal or access denied.
+            try { return (source,id,await read(source.Parent,id),ProbeIssue.NoValue); }
+            catch (Exception error) { return (source,id,null,ProbeEvidence.Failure(error)); }
         }
     }
 }

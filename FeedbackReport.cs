@@ -12,24 +12,40 @@ sealed class FeedbackReport
     internal const string Worker = "https://deno-feedback.moogle-design.workers.dev";
     internal const string Gateway = "https://deno-feedback-gateway.pages.dev";
     internal static readonly string[] Categories = ["identity", "missing", "level", "crash", "other"];
-    [DataMember(Name = "category")] public string Category = "";
-    [DataMember(Name = "message")] public string Message = "";
-    [DataMember(Name = "diagnostics")] public string Diagnostics = "";
+    [DataMember(Name = "category")] public string Category { get; private set; } = "";
+    [DataMember(Name = "message")] public string Message { get; private set; } = "";
+    [DataMember(Name = "diagnostics")] public string Diagnostics { get; private set; } = "";
 
-    public static FeedbackReport Create(int category, string message, bool include, string report) =>
-        new() { Category = Categories[category], Message = message.Trim(), Diagnostics = include ? report : "" };
+    // One draft per dialog. Both clipboard and POST use the exact reviewed snapshot,
+    // even if the tray completes another regular scan while the dialog is open.
+    internal sealed class Draft(Func<(BatteryDevice[] Devices, string[] Trace)> latest)
+    {
+        public string Preview { get; private set; } = "";
+        public void Include(bool consent)
+        {
+            Preview = "";
+            if (!consent) return;
+            var (devices, trace) = latest();
+            Preview = Build(devices, trace);
+        }
+
+        public FeedbackReport Create(int category, string message) =>
+            new() { Category = Categories[category], Message = message.Trim(), Diagnostics = Preview };
+    }
 
     // A new diagnostic field must be explicitly approved here before it leaves the device.
     const string Code = "[A-F0-9]{4}:[A-F0-9]{4}";
     const string Function = "(?:Mouse|Keyboard|Other)";
-    const string Reading = @"(?:Mouse|Keyboard|Earbuds|Gamepad) [0-9]{1,3}%";
+    const string Reading = @"(?:Mouse|Keyboard|Earbuds|Gamepad) (?:100|[1-9]?[0-9])%";
+    static readonly string Evidence = "  reply=(?:" + string.Join("|",Enum.GetNames(typeof(ProbeReply))) +
+        ") bytes=[0-9]{1,5} issue=(?:" + string.Join("|",Enum.GetNames(typeof(ProbeIssue))) + ")";
     static readonly Regex TracePattern = new(
         @"\A(?:scan pending|scan failed 0x[A-F0-9]{8}|" +
         "输入 / Input (?:" + Code + "|ACPI)  " + Function + "(?:, " + Function + "){0,2} -> " +
         "(?:(?:Mouse|Keyboard) / (?:Wired|Usb|BuiltIn|Dongle)|另查协议 / protocol|跳过 / skipped)|" +
-        Code + "  (?:" + Code + "  [0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(?:  无电量协议 / no battery profile)?|无法读取接口信息 / unavailable|" +
+        Code + "  (?:" + Code + "  [0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(?:  MI_[A-F0-9]{2})?(?:  无电量协议 / no battery profile)?|无法读取接口信息 / unavailable|" +
         "接口不匹配或不唯一 / skipped|(?:G2Ble|WindowsBattery|" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
-        ")  (?:读取中 / pending|无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + @"){0,5})))\z");
+        ")  (?:读取中 / pending|无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + "){0,5})(?:" + Evidence + @")?))\z");
 
     private static string WindowsVersion()
     {
@@ -104,14 +120,15 @@ sealed class FeedbackReport
         {
             var selected = rows.FirstOrDefault(row => row.Kind == d.Kind && (d.Kind != DeviceKind.Gamepad || row.Id == d.Id));
             string status = selected?.Id == d.Id ? "panel" : selected == null ? "hidden" : "lower-priority";
-            string code = UsbProfiles.HardwareId(d.Id) ?? "-";
+            string code = UsbProfiles.HardwareId(d.Id) is string id && Regex.IsMatch(id, @"\A" + Code + @"\z") ? id : "-";
             string model = UsbProfiles.RazerModel(code) ?? VerifiedModel(code, d.Name) ?? InputIdentity.KnownModel(d.Name) ?? "-";
-            lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {d.Percent?.ToString() ?? d.Band?.ToString() ?? "-"} model={model}");
+            string level = d.Percent is >= 0 and <= 100 ? (d.Estimated ? "~" : "") + d.Percent.Value : d.Band?.ToString() ?? "-";
+            lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {level} model={model}");
         }
         foreach (var row in rows.Where(d => d.Id.Length == 0)) lines.Add($"empty {row.Kind}");
         lines.AddRange(trace.Where(line => line.Length <= 200 && TracePattern.IsMatch(line)));
         string text = string.Join("\r\n", lines);
-        return text.Length <= 6000 ? text : text.Substring(0,5980) + "\r\n[truncated]";
+        return text.Length <= 6000 ? text : text.Substring(0,text.LastIndexOf("\r\n",5980,StringComparison.Ordinal)) + "\r\n[truncated]";
     }
 
     public byte[] Serialize()

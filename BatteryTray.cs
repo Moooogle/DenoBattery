@@ -440,7 +440,7 @@ sealed class BatteryTray : IDisposable
             if (command == 7) ShowUpdates();
             if (command == 6 && !demo)
             {
-                try { FeedbackWindow.Open(ui, FeedbackReport.Build(devices, lastTrace)); }
+                try { FeedbackWindow.Open(ui, () => (devices, lastTrace)); }
                 catch (Exception) { MessageBoxW(window, ui.English ? "Could not open feedback." : "反馈窗口打开失败。", ui.App, 0x30); }
             }
 #endif

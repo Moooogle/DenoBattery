@@ -82,24 +82,29 @@ static partial class DeviceReader
     }
 
     // This path never opens an output stream and never calls HidD_SetFeature.
-    static BatteryDevice[] ReadStandard(UsbTarget target)
+    static BatteryDevice[] ReadStandard(UsbTarget target, ProbeObservation observation)
     {
+        BatteryDevice[] Miss(ProbeIssue issue) { observation.Fail(issue); return []; }
         using var handle = CreateFileW(target.Port.Path, 0, 3, 0, 3, 0, 0);
-        if (handle.IsInvalid || !HidD_GetPreparsedData(handle, out var data)) return [];
+        if (handle.IsInvalid) return Miss(ProbeIssue.OpenFailed);
+        if (!HidD_GetPreparsedData(handle, out var data)) return Miss(ProbeIssue.Descriptor);
         try
         {
             int type = target.StandardInput ? InputReport : FeatureReport;
             if (target.InputId == null || HidP_GetCaps(data, out var caps) != HidSuccess ||
                 caps.InputLength != target.Port.Input || caps.FeatureLength != target.Port.Feature ||
-                !target.Port.Is(caps.UsagePage, caps.Usage) || !BatteryField(data, type, out var field)) return [];
+                !target.Port.Is(caps.UsagePage, caps.Usage) || !BatteryField(data, type, out var field)) return Miss(ProbeIssue.Descriptor);
             int length = target.StandardInput ? caps.InputLength : caps.FeatureLength;
-            if (length is < 2 or > 256 || target.StandardInput && caps.UsagePage == 1) return [];
+            if (length is < 2 or > 256 || target.StandardInput && caps.UsagePage == 1) return Miss(ProbeIssue.Descriptor);
             var report = new byte[length];
             report[0] = field.Report;
             bool read = target.StandardInput ? HidD_GetInputReport(handle, report, length) : HidD_GetFeature(handle, report, length);
-            if (!read || report[0] != field.Report ||
+            if (!read) return Miss(ProbeIssue.ReadFailed);
+            observation.Observe(length,ProbeReply.Rejected);
+            if (report[0] != field.Report ||
                 HidP_GetUsageValue(type, field.Page, field.Link, field.Usage, out uint value,
                     data, report, (uint)report.Length) != HidSuccess || field.Percent(value) is not int level) return [];
+            observation.Observe(length,ProbeReply.Matched);
             return [new(target.InputId, target.Profile.Model, target.Profile.Kind, level, Estimated: field.Max != 100)];
         }
         finally { HidD_FreePreparsedData(data); }

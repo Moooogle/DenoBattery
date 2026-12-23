@@ -7,8 +7,9 @@ namespace DenoBattery;
 
 internal static class FeedbackWindow
 {
-    public static void Open(UiText ui, string snapshot)
+    public static void Open(UiText ui, Func<(BatteryDevice[] Devices, string[] Trace)> latest)
     {
+        var draft = new FeedbackReport.Draft(latest);
         bool en = ui.English;
         string T(string zh, string english) => en ? english : zh;
         using var font = new Font(en ? "Segoe UI" : "Microsoft YaHei UI", 10);
@@ -42,19 +43,18 @@ internal static class FeedbackWindow
             AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, TabIndex = 1, AccessibleName = prompt.Text
         };
         var include = new CheckBox {
-            Text = T("附带下方的设备诊断信息", "Include the diagnostics below"),
-            Checked = true, Left = 22, Top = 239, AutoSize = true, TabIndex = 2
+            Text = T("我同意本次附带设备诊断（可选）", "Include device diagnostics this time (optional)"),
+            Checked = false, Left = 22, Top = 239, AutoSize = true, TabIndex = 2
         };
+        string notice = T("勾选后可预览最近一次扫描的摘要，用于排查问题。发送前可取消。\r\n包括系统和应用版本、已知型号、VID/PID、接口、协议响应状态、电量和错误码。\r\n不附带自定义名称、序列号、路径、按键或原始报文。",
+            "Preview the last scan to help us troubleshoot. Uncheck to remove it.\r\nIncludes app and OS versions, known models, VID/PID, interfaces, reply status, battery levels and error codes.\r\nExcludes custom names, serials, paths, keys and raw data.");
         var report = new TextBox {
             Left = 22, Top = 272, Width = 440, Height = 106, ReadOnly = true, Multiline = true,
-            ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = Color.FromArgb(248,246,253),
-            Text = snapshot, TabIndex = 3, AccessibleName = T("诊断预览", "Diagnostic preview")
+            ScrollBars = ScrollBars.Vertical, WordWrap = true, BackColor = Color.FromArgb(248,246,253),
+            Text = notice, TabIndex = 3, AccessibleName = T("诊断预览", "Diagnostic preview")
         };
-        include.CheckedChanged += (_,_) => {
-            report.Text = include.Checked ? snapshot : T("不发送设备诊断信息。", "No diagnostics will be sent.");
-        };
-        var privacy = LabelAt(T("点击发送后，反馈经 Cloudflare 交给电乃的私有 GitHub 仓库。请勿填写密码、联系方式或其他隐私信息。",
-            "Send shares your report via Cloudflare with Deno’s private GitHub repository. Leave out personal details."), 391, 58);
+        var privacy = LabelAt(T("点击发送后，所选内容经 Cloudflare 提交到电乃的私有 GitHub 仓库。补充说明会原样发送，请勿填写个人信息。",
+            "Send shares your selection via Cloudflare with Deno’s private GitHub repository. Keep personal details out of your message."), 391, 58);
         privacy.ForeColor = Color.FromArgb(91,84,110);
         var status = LabelAt("", 453, 46);
         status.ForeColor = accent;
@@ -66,7 +66,21 @@ internal static class FeedbackWindow
             Text = T("发送反馈", "Send report"), Left = 326, Top = 504, Width = 136, Height = 38, TabIndex = 5,
             BackColor = accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat
         };
-        FeedbackReport Current() => FeedbackReport.Create(category.SelectedIndex, message.Text, include.Checked, snapshot);
+        include.CheckedChanged += (_,_) => {
+            status.Text = "";
+            try
+            {
+                draft.Include(include.Checked);
+                report.Text = include.Checked ? draft.Preview : notice;
+                submit.Text = include.Checked ? T("发送并附诊断", "Send with info") : T("发送反馈", "Send report");
+            }
+            catch (Exception)
+            {
+                include.Checked = false;
+                status.Text = T("无法生成诊断，仍可发送文字反馈。", "Diagnostics unavailable. You can still send a message.");
+            }
+        };
+        FeedbackReport Current() => draft.Create(category.SelectedIndex, message.Text);
         copy.Click += (_,_) => {
             var data = Current();
             try

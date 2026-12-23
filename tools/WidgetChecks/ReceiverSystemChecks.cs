@@ -80,6 +80,11 @@ static partial class UsbChecks
         Fill(changed,[Key(s98)],_=>b,_=>Task.FromResult<int?>(101));
         check(changed.All(d=>d.Percent==null && d.ShowReceiver),
             "读取中换接收器、超时和未知值都保留连接行，不生成百分比");
+        Fill(changed,[Key(s98)],_=>b,_=>Task.FromException<int?>(new UnauthorizedAccessException("private-name")));
+        var evidence = FeedbackReport.Build(changed.ToArray(),trace.ToArray());
+        check(new[] {"Changed","Timeout","NoValue","AccessDenied","Ambiguous"}.All(reason=>evidence.Contains("issue="+reason)) &&
+            !evidence.Contains("private-name") && !evidence.Contains(b.ToString()),
+            "系统读取失败区分设备变化、超时、未知值、拒绝访问和容器冲突，丢弃异常原文与容器标识");
         Fill(changed,[f,Key(s98)],p=>p==s98 ? b : a);
         check(changed is [{Percent:63,Name:""},{Percent:82,Name:""}],
             "共享 FEFE 控制接口和 7FFF 键盘按各自物理父设备匹配模拟系统电量，不推断具体型号");

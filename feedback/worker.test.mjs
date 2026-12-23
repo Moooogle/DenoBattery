@@ -7,6 +7,18 @@ const send = (data=valid) => new Request(url,{method:"POST",headers:{"Content-Ty
 const ok = {limit: async () => ({success:true})};
 const env = {GITHUB_TOKEN:"fixture", REPOSITORY_ID:"23", SENDER:ok, TOTAL:ok};
 const info = {private:true,id:23,has_issues:true,full_name:"Moooogle/Deno-Feedback"};
+test("optional diagnostics work without a description and are absent after revocation",()=>{
+  const diagnostics = "0C45:FEFE  FF60:0061  33/33/0  MI_03\r\n" +
+    "0C45:FEFE  Sonix  无有效读数 / no valid reply  reply=Rejected bytes=33 issue=NoValue";
+  const withData = issue({category:"missing",message:"",diagnostics});
+  assert.equal(withData.title,"[电乃] 无法读取电量");
+  assert(withData.body.includes("未填写"));
+  assert(withData.body.includes("MI_03\n    0C45:FEFE"));
+  assert(withData.body.includes("reply=Rejected bytes=33 issue=NoValue"));
+  const plain = issue({category:"missing",message:"读不到电量",diagnostics:""});
+  assert(plain.body.includes("未附带"));
+  assert(!plain.body.includes("0C45:FEFE"));
+});
 test("private issue only, untrusted content literal",async()=>{
   const calls = [];
   const res = await handle(send(),env,async (url,init)=>{

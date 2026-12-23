@@ -42,18 +42,21 @@ static partial class DeviceReader
         }
     }
 
-    static HidChannel? OpenShort(UsbTarget target)
+    static HidChannel? OpenShort(UsbTarget target, ProbeObservation observation)
     {
         if (target.ShortPort == null) return null;
-        try { return new HidChannel(target with { Port = target.ShortPort, ShortPort = null }); }
+        try { return new HidChannel(target with { Port = target.ShortPort, ShortPort = null }, observation); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
-    internal readonly record struct PollResult(BatteryDevice[] Values, bool Deferred = false);
+    internal readonly record struct PollResult(BatteryDevice[] Values, bool Deferred = false, ProbeEvidence Evidence = default);
 
     static async Task<PollResult> PollBounded(UsbTarget target)
     {
         if (target.Profile.Protocol is BatteryProtocol.InphicSle or BatteryProtocol.ByPush)
-            return new([target.Reading(NotificationLevel(target))]);
+        {
+            var reading = target.Reading(NotificationLevel(target));
+            return new([reading], Evidence: reading.HasReading ? new(ProbeReply.Notification) : new(Issue:ProbeIssue.Waiting));
+        }
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
         BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
             or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
@@ -61,22 +64,25 @@ static partial class DeviceReader
         string path = target.Port.Path;
         lock (Busy)
         {
-            if (Busy.Contains(path) || !CanPoll(target, Stopwatch.GetTimestamp() /
-                Math.Max(1L, Stopwatch.Frequency / 1000))) return new(missed,Deferred:true);
+            if (Busy.Contains(path)) return new(missed,true,new(Issue:ProbeIssue.Busy));
+            if (!CanPoll(target, Stopwatch.GetTimestamp() /
+                Math.Max(1L, Stopwatch.Frequency / 1000))) return new(missed,true,new(Issue:ProbeIssue.Cooldown));
             Busy.Add(path);
         }
+        var observation = new ProbeObservation();
         var work = Task.Run(async () =>
         {
             try
             {
-                if (target.Profile.Protocol == BatteryProtocol.StandardHid) return ReadStandard(target);
-                if (target.Profile.Protocol == BatteryProtocol.Lingbao) return [ReadLingbao(target)];
-                if (target is OmniTarget omni) return await UsbQueries.ReadOmni(omni, SendOmni);
-                using var channel = new HidChannel(target);
+                if (target.Profile.Protocol == BatteryProtocol.StandardHid) return ReadStandard(target,observation);
+                if (target.Profile.Protocol == BatteryProtocol.Lingbao) return [ReadLingbao(target,observation)];
+                if (target is OmniTarget omni) return await UsbQueries.ReadOmni(omni,
+                    (t,q,accept) => SendOmni(t,q,accept,observation));
+                using var channel = new HidChannel(target,observation);
                 if (target.Profile.Protocol == BatteryProtocol.LeobogGm3) await Task.Delay(180);
                 if (shared)
                 {
-                    using var other = OpenShort(target);
+                    using var other = OpenShort(target,observation);
                     return await HidPlus.Read(target, channel.Send, other == null ? null : other.Send);
                 }
                 return await UsbQueries.ReadWireless(target, channel.Send, channel.Write);
@@ -84,6 +90,7 @@ static partial class DeviceReader
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or
                 OperationCanceledException or ArgumentException or InvalidOperationException)
             {
+                observation.Fail(ProbeEvidence.Failure(e));
                 return missed;
             }
             finally { lock (Busy) Busy.Remove(path); }
@@ -94,19 +101,25 @@ static partial class DeviceReader
             target.Profile.Protocol == BatteryProtocol.DragonflyStatus ? 2400 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
-        return done == work ? new(await work) : new(missed,Deferred:true);
+        // A synchronous driver may still be running. Never reference its mutable
+        // observation after the deadline or carry it into the next scan.
+        if (done != work) return new(missed,true,new(Issue:ProbeIssue.Timeout));
+        var values = await work;
+        if (!values.Any(d => d.HasReading && d.Age == ReadingAge.Current)) observation.Fail(ProbeIssue.NoValue);
+        return new(values,Evidence:observation.Evidence);
     }
 
     // A busy OMNI keyboard collection must not suppress a working mouse, or vice versa.
-    static async Task<byte[]?> SendOmni(UsbTarget target, byte[] request, Func<byte[], bool> accept)
+    static async Task<byte[]?> SendOmni(UsbTarget target, byte[] request, Func<byte[], bool> accept, ProbeObservation observation)
     {
         try
         {
-            using var channel = new HidChannel(target);
+            using var channel = new HidChannel(target,observation);
             return await channel.Send(request, accept, 1000);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
+            observation.Fail(ProbeEvidence.Failure(e));
             return null;
         }
     }
@@ -176,9 +189,11 @@ static partial class DeviceReader
         readonly SafeFileHandle? feature;
         readonly FileStream? stream;
         readonly int input;
+        readonly ProbeObservation? observation;
 
-        public HidChannel(UsbTarget device)
+        public HidChannel(UsbTarget device, ProbeObservation? observation = null)
         {
+            this.observation = observation;
             target = device;
             var port = device.Listener ?? device.Port;
             input = port.Input;
@@ -195,14 +210,15 @@ static partial class DeviceReader
                         or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature or BatteryProtocol.AulaWired
                         ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
-                    if (feature.IsInvalid) throw new IOException();
+                    if (feature.IsInvalid) { observation?.Fail(ProbeIssue.OpenFailed); throw new IOException(); }
                     if (device.Listener == null) return;
                 }
                 bool listen = device.Passive || device.Listener != null;
                 var handle = CreateFileW(port.Path, listen ? 0x80000000u : 0xc0000000u, 3, 0, 3, 0x40000000, 0);
                 try
                 {
-                    if (handle.IsInvalid || !VerifiedReports(handle,device)) throw new IOException();
+                    if (handle.IsInvalid) { observation?.Fail(ProbeIssue.OpenFailed); throw new IOException(); }
+                    if (!VerifiedReports(handle,device)) { observation?.Fail(ProbeIssue.Descriptor); throw new IOException(); }
                     stream = new FileStream(handle, listen ? FileAccess.Read : FileAccess.ReadWrite, 1, true);
                 }
                 catch { handle.Dispose(); throw; }
@@ -235,7 +251,11 @@ static partial class DeviceReader
             if (feature != null)
             {
                 if (target.Profile.Protocol == BatteryProtocol.AulaWired) await Task.Delay(15);
-                if (request == null || !HidD_SetFeature(feature, request, request.Length)) return null;
+                if (request == null || !HidD_SetFeature(feature, request, request.Length))
+                {
+                    observation?.Fail(ProbeIssue.WriteFailed);
+                    return null;
+                }
                 if (stream == null)
                 {
                     var timer = Stopwatch.StartNew();
@@ -258,7 +278,8 @@ static partial class DeviceReader
                         await Task.Delay(attempt == 0 ? delay : 12);
                         byte[] response = new byte[request.Length];
                         response[0] = request[0];
-                        if (HidD_GetFeature(feature, response, response.Length) && accept(response)) return response;
+                        if (!HidD_GetFeature(feature, response, response.Length)) observation?.Fail(ProbeIssue.ReadFailed);
+                        else if (Match(response,accept)) return response;
                     }
                     return null;
                 }
@@ -278,7 +299,7 @@ static partial class DeviceReader
                 var pending = Receive(accept, limit.Token);
                 bool sent = false;
                 try { sent = HidD_SetOutputReport(stream.SafeFileHandle, request, request.Length); }
-                finally { if (!sent) limit.Cancel(); }
+                finally { if (!sent) { observation?.Fail(ProbeIssue.WriteFailed); limit.Cancel(); } }
                 var result = await pending;
                 return sent ? result : null;
             }
@@ -300,8 +321,10 @@ static partial class DeviceReader
             // Receive handles its own deadline. A timed-out write must not
             // look like a successful F87 wake query with a silent reply.
             catch (OperationCanceledException) when (timeout.IsCancellationRequested &&
-                target.Profile.Model != "AULA F87ProV2") { return null; }
+                target.Profile.Model != "AULA F87ProV2") { observation?.Fail(ProbeIssue.Timeout); return null; }
         }
+
+        bool Match(byte[] buffer, Func<byte[],bool> accept) => observation?.Match(buffer,accept) ?? accept(buffer);
 
         async Task<byte[]?> Receive(Func<byte[], bool> accept, CancellationToken token)
         {
@@ -312,10 +335,12 @@ static partial class DeviceReader
                 {
                     int length = await stream!.ReadAsync(buffer, 0, buffer.Length, token);
                     if (length == 0) break;
-                    if (length == input && accept(buffer)) return buffer;
+                    if (length != input) observation?.Observe(length,ProbeReply.Short);
+                    else if (Match(buffer,accept)) return buffer;
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            if (token.IsCancellationRequested) observation?.Fail(ProbeIssue.Timeout);
             return null;
         }
 
