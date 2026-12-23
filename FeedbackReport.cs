@@ -22,7 +22,7 @@ sealed class FeedbackReport
     // A new diagnostic field must be explicitly approved here before it leaves the device.
     const string Code = "[A-F0-9]{4}:[A-F0-9]{4}";
     const string Function = "(?:Mouse|Keyboard|Other)";
-    const string Reading = @"(?:Mouse|Keyboard|Earbuds) [0-9]{1,3}%";
+    const string Reading = @"(?:Mouse|Keyboard|Earbuds|Gamepad) [0-9]{1,3}%";
     static readonly Regex TracePattern = new(
         @"\A(?:scan pending|scan failed 0x[A-F0-9]{8}|" +
         "输入 / Input (?:" + Code + "|ACPI)  " + Function + "(?:, " + Function + "){0,2} -> " +
@@ -65,6 +65,8 @@ sealed class FeedbackReport
         ("0C45:FEFE", "AULA MINI 60 HE PRO") => "AULA MINI 60 HE PRO",
         ("0C45:FEFE", "AJAZZ AK980 PRO") => "AJAZZ AK980 PRO",
         ("0C45:FEFE", "AJAZZ AK820MAX") => "AJAZZ AK820MAX",
+        ("7768:642C", "INPHIC") => "Inphic",
+        ("3554:FA09", "ILOVBEE B98") => "iLovbee B98",
         ("1915:1025" or "B6A4:4001" or "3554:FA09" or "258A:010C", "AULA F99") => "AULA F99",
         ("B6A4:4001", "LB-M8") => "LB-M8",
         ("3554:FB35" or "3554:FB36", "AULA V3 PRO") => "AULA V3 Pro",

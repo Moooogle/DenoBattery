@@ -10,11 +10,12 @@ enum BatteryProtocol
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
-    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus
+    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
 {
+    internal bool B98Receiver { get; init; }
     public bool Is(int page, int usage) => Page == page && Usage == usage;
     public bool Duplex(int length) => Input == length && Output == length;
     public bool Interface(int index) => Path.IndexOf($"&mi_{index:X2}", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -24,7 +25,8 @@ record UsbProfile(BatteryProtocol Protocol, string Model, DeviceKind Kind = Devi
 record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listener = null, HidPort? ShortPort = null,
     string? InputId = null, bool StandardInput = false, bool LingbaoLayout = false)
 {
-    public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65;
+    public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65
+        or BatteryProtocol.InphicSle or BatteryProtocol.ByPush;
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
@@ -34,7 +36,13 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
-        if (Profile.Protocol is BatteryProtocol.DragonflyStatus or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
+        if (Profile.Protocol == BatteryProtocol.BetopKp70C)
+            return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
+        if (Profile.Protocol == BatteryProtocol.InphicSle)
+            return new(Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
+        if (Code == "2B89:0043" && Profile.Protocol == BatteryProtocol.Hs6209)
+            return new(InputId ?? Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
+        if (Profile.Protocol is BatteryProtocol.ByPush or BatteryProtocol.DragonflyStatus or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
             (Code == "0C45:FEFE" && Profile.Protocol == BatteryProtocol.Sonix))
             return new(Port.Path,name,Profile.Kind,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Code is "3554:FB35" or "3554:FB36")
@@ -131,6 +139,16 @@ static partial class UsbProfiles
     // interface layout on one USB parent. This never selects a vendor query.
     internal static BatteryDevice? SharedInput(string code, string id, HidPort[] ports)
     {
+        // These receivers also enumerate a mouse or keyboard emulation device.
+        // Only the complete layout identifies the primary input. No vendor I/O.
+        if (code == "25A7:FA70" && ports.Length == 9 && One(0,1,6,9,2) && One(1,1,2,8) &&
+            One(1,0xff01,0,8) && One(1,0xff02,2,0,0,8) && One(1,12,1,3) && One(1,1,128,2) &&
+            ports.Count(p => p.Interface(1) && p.Is(1,6) && p.Input == 8 && p.Output == 0 && p.Feature == 0) == 3 &&
+            !ports.Any(p => p.Product.IndexOf("mouse",StringComparison.OrdinalIgnoreCase) >= 0))
+            return new(id,"",DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
+        if (code == "2B89:0043" && ports.Length == 6 && One(0,1,6,9,2) && One(1,1,2,7) &&
+            One(1,0xffb5,1,8,8) && One(2,1,6,16) && One(2,1,128,2) && One(2,12,1,3))
+            return new(id,"",DeviceKind.Mouse,null,Connection.Receiver,ShowReceiver:true);
         // Validate the control collection independently of the FF60 sibling.
         if (code == "391D:1A37" && One(0,1,2,8) &&
             (One(1,0xff04,1,21,21) || One(1,0xff04,1,64,64)) &&
@@ -266,6 +284,36 @@ static partial class UsbProfiles
         if (!Profiles.TryGetValue(code, out var profile)) return null;
         if (FixedHeadset(code, ports) != null) return null;
         if (profile.Protocol == BatteryProtocol.RogOmni) return OmniTarget.Match(code, profile, ports);
+        // Some FA09 keyboards push a checksummed status on power changes
+        // and never answer 4A. "2.4" is not enough to assert a model.
+        if (code == "3554:FA09" && ports.Any(p => p.Is(0xff02,2) && p.B98Receiver && p.Product == "2.4"))
+        {
+            var notifications = ports.Where(p => p.Is(0xff02,2)).ToArray();
+            return notifications.Length == 1 && notifications[0].Interface(1) &&
+                notifications[0].Duplex(20) && notifications[0].Feature == 0
+                ? new(code,new(BatteryProtocol.ByPush,"iLovbee B98",DeviceKind.Keyboard),notifications[0]) : null;
+        }
+        if (profile.Protocol == BatteryProtocol.InphicSle)
+        {
+            var channels = ports.Where(p => p.Is(0xffb2,1)).ToArray();
+            if (channels.Length != 1 || !channels[0].Interface(1) || !channels[0].Duplex(64) ||
+                channels[0].Feature != 0 || !ports.Any(p => p.Is(1,2) && p.Input == 7) ||
+                !ports.Any(p => p.Is(0xffb1,1) && p.Input == 0 && p.Output == 13) ||
+                !ports.Any(p => p.Is(0xffb3,1) && p.Duplex(10))) return null;
+            // RN9 receivers have also been observed using the IN9 USB name.
+            var brand = channels[0].Product.Equals("Inphic IN9 SLE",StringComparison.OrdinalIgnoreCase) ? "Inphic" : "";
+            return new(code,profile with {Model=brand},channels[0]);
+        }
+        if (profile.Protocol == BatteryProtocol.BetopKp70C)
+        {
+            var controls = ports.Where(p => p.Is(0xff,3) || p.Is(0xff00,3)).ToArray();
+            if (controls.Length != 1 || !controls[0].Is(0xff,3) || !controls[0].Interface(1) ||
+                !controls[0].Duplex(64) || controls[0].Feature != 0 ||
+                !controls[0].Product.Equals("BTP-KP70C XINPUT DONGLE",StringComparison.OrdinalIgnoreCase) ||
+                !ports.Any(p => p.Interface(1) && p.Is(1,6) && p.Input == 27 && p.Output == 2) ||
+                !ports.Any(p => p.Interface(1) && p.Is(1,2) && p.Input == 6)) return null;
+            return new(code,profile,controls[0]);
+        }
         // FEFE receivers can have another FF60 collection on MI_04. It
         // never carries the AJAZZ command stream, even if both are 65 B.
         if (code == "0C45:FEFE")

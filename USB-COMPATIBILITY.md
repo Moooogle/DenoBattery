@@ -4,10 +4,20 @@
 
 ## 如何理解测试结果
 
-- 电乃的电量协议表包含 352 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的电量协议表包含 354 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
+
+## 1.2.12 新增范围与限制
+
+以下结果来自公开设备记录、协议报文和本地离线回放。电乃尚未在这些实物上逐台验证。
+
+- [英菲克星闪接收器](https://github.com/wushuai0802/myfinder-device-battery/issues/959)（`7768:642C`）在 MI_01 的 FFB2:0001 上持续只读监听 64 字节报告。约每 30 秒一次的心跳以 `06 FA 03 00 00 03` 开头，下一字节是百分比。接收器也用于 [RN9](https://github.com/wushuai0802/myfinder-device-battery/issues/736)，不凭 USB 名称认定具体型号。
+- [北通鲲鹏 70C 的接口记录](https://github.com/wushuai0802/myfinder-device-battery/issues/3125)（`20BC:5174`）与[已知查询方式](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/betop.py)一致。仅在接收器产品名、复合接口、双向报告 02 和唯一匹配的 XInput 槽位都确定后查询 `02 15`。按[同系列 70A 抓包](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/212#issuecomment-7157982693)校验回复，第三字节为百分比。无法绑定时保留系统状态，绝不把有线标记换算为满电。
+- [iLovbee B98](https://github.com/s0ng1v/Octans/pull/263) 和其他键盘共用 `3554:FA09`。仅对 SIN、2.4、版本 3001 和 MI_01 的 FF02:0002 双向 20 字节接口启用被动监听。验证帧头、状态和校验和，排除休眠帧及插线时跳出的异常 50%。
+- [绿联接收器](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4505)（`2B89:0043`）按六集合识别鼠标。优先使用标准电量字段，名称和 [B5 报告](https://github.com/wushuai0802/myfinder-device-battery/issues/3330) 匹配时按 [HS6209](https://github.com/battery-hub/battery-hub/blob/main/src/main/hid/drivers/hs6209.js) 尝试读取。只回放了构造的协议样本，不能保证所有固件均响应。
+- `25A7:FA70` 的[九集合布局](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4768)可识别键盘接收器，不能区分多个品牌。FF02 仅有 8 字节 Feature，未发现可证实的厂商电量应答，不发送 17 字节查询。
 
 ## 接收器识别与查询范围
 

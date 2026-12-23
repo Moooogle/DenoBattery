@@ -71,6 +71,12 @@ static partial class UsbQueries
         byte[]? r;
         switch (p)
         {
+            case BatteryProtocol.BetopKp70C:
+                if (d.InputId == null || d.Code != "20BC:5174" || !d.Port.Is(0xff,3) ||
+                    !d.Port.Interface(1) || !d.Port.Duplex(64)) return null;
+                r = await Ask(Frame(64,2,0x15), b => b.Length == 64 && Starts(b,2,0x15) &&
+                    b[2] is > 0 and <= 100 && b[3] == 0 && (b[4] & 0xf0) == 0x50,750);
+                return r?[2];
             case BatteryProtocol.EposH3:
                 return (await EposBattery(d, exchange)).Percent;
             case BatteryProtocol.XcMouse:

@@ -91,6 +91,8 @@ static partial class UsbProfiles
         Mouse(BatteryProtocol.Msi, "0DB0:0D3C 0DB0:0D3B+", "MSI Clutch GM31 Lightweight Wireless");
         Mouse(BatteryProtocol.Hs6209, "1EA7:0066 1EA7:0064 32C2:0018 32C2:0064 32C2:0066", "");
         Mouse(BatteryProtocol.Hs6219, "32C2:0027", "");
+        Mouse(BatteryProtocol.InphicSle, "7768:642C", "");
+        register(BatteryProtocol.BetopKp70C, "20BC:5174", "BETOP KP70C", DeviceKind.Gamepad);
         Mouse(BatteryProtocol.Lingbao, "088D:052F", "");
         Mouse(BatteryProtocol.Sprime, "1915:AC1C 1915:AD8C 1915:AC11+ 1915:AC12+ 1915:AC13+", "Sprime PM1");
         Mouse(BatteryProtocol.Sprime, "1915:AE1C 1915:AE11+", "Ninjutso Sora V2");

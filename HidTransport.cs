@@ -23,7 +23,7 @@ static partial class DeviceReader
         // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
             target.Profile.Protocol == BatteryProtocol.Lingbao ? 60_000 :
-            target.Code == "3554:FA09" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
+            target.Code is "3554:FA09" or "2B89:0043" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
                 or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 or BatteryProtocol.DragonflyStatus ||
             target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
@@ -46,6 +46,8 @@ static partial class DeviceReader
     }
     static async Task<BatteryDevice[]> PollBounded(UsbTarget target)
     {
+        if (target.Profile.Protocol is BatteryProtocol.InphicSle or BatteryProtocol.ByPush)
+            return [target.Reading(NotificationLevel(target))];
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
         BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
             or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
@@ -106,13 +108,41 @@ static partial class DeviceReader
     internal static bool ByteReport(BatteryCaps field, byte reportId, int size) =>
         field.Report == reportId && field.Bits == 8 && field.Count == size - 1 && field.Range == 0 && field.Alias == 0;
 
+    [DllImport("hid.dll",EntryPoint="HidP_GetValueCaps",ExactSpelling=true)]
+    static extern unsafe int GetReportFields(int type, BatteryCaps* fields, ref ushort count, nint data);
+
+    internal static bool UniqueByteReport(BatteryCaps[] fields, byte report, int size)
+    {
+        // Some fixed-usage arrays are returned as one value by Windows.
+        // With exactly one report ID and no buttons, the verified maximum
+        // is the length of that report. Never infer it across different IDs.
+        if (fields.Length == 1 && fields[0].Count == 1 && (size == 64 || report == 19 && size == 20))
+            return ByteReport(fields[0],report,2);
+        return fields.Count(f => f.Report == report) == 1 && fields.Any(f => ByteReport(f,report,size));
+    }
+
+    static unsafe bool HasReport(nint data, int type, ushort count, byte report, int bytes)
+    {
+        if (count is 0 or > 64) return false;
+        var fields = new BatteryCaps[count];
+        fixed (BatteryCaps* buffer = fields)
+            return GetReportFields(type,buffer,ref count,data) == HidSuccess && count == fields.Length &&
+                UniqueByteReport(fields,report,bytes);
+    }
+
     // HIDP_CAPS reports the maximum length only. Verify the actual report
     // ID and byte count in each direction before using vendor commands.
     static bool VerifiedReports(SafeFileHandle handle, UsbTarget target)
     {
         var port = target.Port;
         bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
-        if (!dragonfly && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
+        byte report = target.Profile.Protocol switch
+        {
+            BatteryProtocol.InphicSle => 6, BatteryProtocol.BetopKp70C => 2, BatteryProtocol.ByPush => 19,
+            BatteryProtocol.Hs6209 when target.Code == "2B89:0043" => 0xb5,
+            _ => 0
+        };
+        if (report == 0 && !dragonfly && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
             (target.Profile.Model == "AJAZZ AK820MAX" || port.Output == 65))) return true;
         if (!HidD_GetPreparsedData(handle,out var data)) return false;
         try
@@ -123,9 +153,12 @@ static partial class DeviceReader
                 return HidP_GetValueCaps(type,out var field,ref count,data) == HidSuccess &&
                     count == 1 && (dragonfly ? DragonflyField(field,port.Output) : ByteReport(field,0,port.Output));
             }
-            return HidP_GetCaps(data,out var caps) == HidSuccess && caps.UsagePage == port.Page && caps.Usage == port.Usage &&
-                caps.InputLength == port.Input && caps.OutputLength == port.Output && caps.FeatureLength == 0 &&
-                caps.InputButtons == 0 && caps.InputValues == 1 && caps.OutputButtons == 0 && caps.OutputValues == 1 &&
+            if (HidP_GetCaps(data,out var caps) != HidSuccess || caps.UsagePage != port.Page || caps.Usage != port.Usage ||
+                caps.InputLength != port.Input || caps.OutputLength != port.Output || caps.FeatureLength != 0) return false;
+            if (report != 0)
+                return caps.InputButtons == 0 && HasReport(data,InputReport,caps.InputValues,report,port.Input) &&
+                    (target.Passive || caps.OutputButtons == 0 && HasReport(data,1,caps.OutputValues,report,port.Output));
+            return caps.InputButtons == 0 && caps.InputValues == 1 && caps.OutputButtons == 0 && caps.OutputValues == 1 &&
                 Report(InputReport) && Report(1);
         }
         finally { HidD_FreePreparsedData(data); }
@@ -169,6 +202,18 @@ static partial class DeviceReader
                 catch { handle.Dispose(); throw; }
             }
             catch { Dispose(); throw; }
+        }
+
+        public async Task Listen(Action<byte[]> observe, CancellationToken token)
+        {
+            if (!target.Passive || stream == null || stream.CanWrite) throw new InvalidOperationException();
+            var buffer = new byte[input];
+            while (!token.IsCancellationRequested)
+            {
+                int length = await stream.ReadAsync(buffer,0,input,token);
+                if (length == 0) break;
+                if (length == input) observe(buffer);
+            }
         }
 
         public async Task<bool> Write(byte[] request)

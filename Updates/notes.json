@@ -1,5 +1,5 @@
 {
-  "version": "1.2.11",
-  "zh": "• 新增 VGN 蜻蜓 F1 V2 Pro+ 接收器电量查询，自动匹配报告长度。\n• 修复灵豹接收器忙碌时可能漏读电量的问题。\n• 补充狼蛛 S98 蓝牙配对名识别。2.4G 模式可按 Fn+B 查看键盘电量灯。",
-  "en": "• Query the VGN Dragonfly F1 V2 Pro+ receiver using its actual report size.\n• Retry battery reads when a Lingbao receiver is busy.\n• Recognize both AULA S98 Bluetooth pairing names. On 2.4 GHz, press Fn+B to see the battery lights on the keyboard."
+  "version": "1.2.12",
+  "zh": "• 新增英菲克星闪鼠标和 iLovbee B98 的电量监听，过滤键盘插线时异常跳到 50% 的读数。\n• 支持在北通鲲鹏 70C 接收器与手柄匹配时查询电量，避免把无线手柄显示成有线。\n• 改进黑爵 AK820 MAX、AK980 PRO 兼容性，修复灵豹首次读取和 VGN、部分键盘唤醒时漏读的问题。\n• 改进绿联鼠标及部分多功能键盘接收器识别。没有有效电量时仅显示连接状态。",
+  "en": "• Listen for battery reports from Inphic SLE mice and iLovbee B98 keyboards. Ignore false jumps to 50% when plugging in the keyboard.\n• Query the BETOP KP70C receiver when it matches a single controller, even when Windows reports a wired connection.\n• Improve AJAZZ AK820 MAX and AK980 PRO compatibility and retry missed readings on Lingbao startup and on VGN and keyboard wake.\n• Recognize more UGREEN mouse and multifunction keyboard receivers. Show connection status alone when a reading is unavailable."
 }

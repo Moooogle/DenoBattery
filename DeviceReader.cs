@@ -28,12 +28,12 @@ static partial class DeviceReader
         var compositeIds = new HashSet<string>();
         var bluetooth = new BluetoothReadings();
         var devices = ReadInputs(diagnostic, usbOnly, compositeIds, bluetooth);
+        if (!usbOnly) Gamepads.AddConnected(devices);
         if (!usbOnly) await BluetoothBatteryService.Fill(devices, bluetooth.MissingBatteries(), BluetoothBatteryService.Read);
         BatteryDevice[] Finish()
         {
             if (!usbOnly)
             {
-                Gamepads.AddConnected(devices);
                 G2Battery.AddAudioFallback(devices,DeviceIds("USB"));
                 G2Battery.Refresh(devices,diagnostic);
             }
@@ -41,7 +41,10 @@ static partial class DeviceReader
         }
         HidD_GetHidGuid(out var hidGuid);
         if (CM_Get_Device_Interface_List_SizeW(out uint count, ref hidGuid, null, 0) != 0 || count <= 1)
+        {
+            RetainNotifications([]);
             return Finish();
+        }
 
         var paths = new char[count];
         if (CM_Get_Device_Interface_ListW(ref hidGuid, null, paths, count, 0) != 0)
@@ -58,7 +61,7 @@ static partial class DeviceReader
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
             bool g2 = id is "35BB:A209" or "35BB:A009";
-            bool shared = id is "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37";
+            bool shared = id is "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043";
             if (id == null || code == null && !usbOnly && !g2 && !shared && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
@@ -87,7 +90,7 @@ static partial class DeviceReader
             }
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
-            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "41E4:2201" or "258A:0138" or "0B05:1ACE"
+            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "7768:642C" or "20BC:5174" or "3554:FA09" or "41E4:2201" or "258A:0138" or "0B05:1ACE"
                 or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018" or "3554:FB35" or "3554:FB36"
                 or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"
                 or "05AC:024F" or "0C45:FEFE" or "088D:052F" or "32C2:0027"))
@@ -97,6 +100,8 @@ static partial class DeviceReader
             }
             string model = ProductName(inspect);
             var collection = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength,model);
+            if (code == "3554:FA09" && model == "2.4" && collection.Is(0xff02,2))
+                collection = collection with { B98Receiver = IsB98(inspect) };
             if ((code is "2717:50A8" or "2717:50A9" or "258A:010C") && BatterySource(inspect,collection) is int source)
                 standard.Add((code,parent!,collection,source));
             ports.Add((code, parent ?? path, collection));
@@ -106,7 +111,7 @@ static partial class DeviceReader
         foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
-            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37") &&
+            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70") &&
                 devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
             var device = UsbProfiles.SharedInput(group.First().Code, id, group.Select(x => x.Port).ToArray());
             if (device == null) continue;
@@ -115,7 +120,14 @@ static partial class DeviceReader
             candidates[id] = device;
         }
         // Prefer a standard battery field. Keep the connection row on any
-        // mismatch and never send a padded request to the FF60 sibling.
+        // mismatch and never send a request to an emulated input collection.
+        foreach (var group in sharedPorts.Where(x => x.Code == "2B89:0043")
+            .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
+        {
+            string id = "usb:" + group.Key;
+            if (!standard.Any(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase)) &&
+                UgreenTarget(id,group.Select(x=>x.Port).ToArray()) is { } target) targets.Add(target);
+        }
         foreach (var group in sharedPorts.Where(x => x.Code == "391D:1A37")
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
         {
@@ -149,12 +161,19 @@ static partial class DeviceReader
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
                 continue;
             }
-            if (target.Profile.Protocol is BatteryProtocol.LeobogGm3 or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired)
+            if (target.Profile.Protocol == BatteryProtocol.BetopKp70C)
+            {
+                var slot = Gamepads.ReceiverSlot(devices,ports.Count(p => p.Code == target.Code && p.Port.Is(0xff,3)));
+                if (slot == null) continue;
+                target = target with {InputId=slot};
+            }
+            else if (target.Profile.Protocol is BatteryProtocol.LeobogGm3 or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired)
                 target = target with { InputId = "usb:" + group.Key };
             else
                 RemoveInputFallback(devices, group.Key);
             targets.Add(target);
         }
+        RetainNotifications(targets);
         var readings = await Task.WhenAll(targets.Select(PollBounded));
         for (int i = 0; i < targets.Count; i++)
         {
@@ -169,6 +188,36 @@ static partial class DeviceReader
             devices.AddRange(result);
         }
         return Finish();
+    }
+
+    internal static UsbTarget? UgreenTarget(string id, HidPort[] ports)
+    {
+        if (UsbProfiles.SharedInput("2B89:0043",id,ports) == null) return null;
+        var control = ports.Single(p => p.Is(0xffb5,1));
+        if (control.Product.Trim().ToUpperInvariant() is not ("UGREEN MOUSE" or "UGREEN RECEIVER"))
+            return null;
+        return new("2B89:0043",new(BatteryProtocol.Hs6209,"UGREEN"),control,InputId:id);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct HidAttributes
+    {
+        public int Size;
+        public ushort Vendor, Product, Version;
+    }
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool HidD_GetAttributes(SafeFileHandle handle, ref HidAttributes attributes);
+    [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
+    static extern bool HidD_GetManufacturerString(SafeFileHandle handle, [Out] byte[] buffer, int size);
+
+    static bool IsB98(SafeFileHandle handle)
+    {
+        var info = new HidAttributes {Size=Marshal.SizeOf<HidAttributes>()};
+        byte[] bytes = new byte[256];
+        return HidD_GetAttributes(handle,ref info) && info.Vendor == 0x3554 &&
+            info.Product == 0xfa09 && info.Version == 0x3001 &&
+            HidD_GetManufacturerString(handle,bytes,bytes.Length) &&
+            System.Text.Encoding.Unicode.GetString(bytes).TrimEnd('\0').Trim() == "SIN";
     }
 
     static string ProductName(SafeFileHandle handle)

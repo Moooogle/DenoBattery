@@ -35,6 +35,7 @@ static partial class UsbChecks
 
     public static void Run(Action<bool,string> check)
     {
+        ReceiverDecemberChecks(check);
         string PathFor(string code) => @"\\?\hid#vid_" + code.Replace(":", "&pid_").ToLowerInvariant() + "&mi_03#test";
         check(UsbProfiles.Codes.All(code => UsbProfiles.Identify(PathFor(code)) == code &&
             UsbProfiles.Match(code, [Port(1, 2, 64), Port(1, 6, 33)]) == null) &&

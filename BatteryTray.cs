@@ -12,6 +12,7 @@ sealed class BatteryTray : IDisposable
     private const uint TrayCallback = 0x8001;
     private const uint ReadComplete = 0x8002;
     private const uint ShowStatus = 0x8003;
+    private const uint ReceiverUpdate = 0x8004;
     private const uint RefreshTimer = 1;
     private const uint WmTimer = 0x0113;
     private const uint WmClose = 0x0010;
@@ -138,6 +139,7 @@ sealed class BatteryTray : IDisposable
             throw new Win32Exception();
 
         widget.Show();
+        if (!demo) DeviceReader.NotificationReady = () => PostMessageW(window,ReceiverUpdate,0,0);
         LaunchDiagnostics.Stage = LaunchStage.Running;
         if (!demo && !LoginStartup.Configure())
             StartupError();
@@ -196,6 +198,9 @@ sealed class BatteryTray : IDisposable
             case 0x0218 when wParam is 7 or 18: // resume from sleep
                 if (!demo) SetTimer(handle, RetryTimer, 750, 0);
                 break;
+            case ReceiverUpdate:
+                if (!demo) Refresh();
+                return 0;
             case ReadComplete:
                 CompleteRefresh();
                 return 0;
@@ -219,6 +224,8 @@ sealed class BatteryTray : IDisposable
                 DestroyWindow(handle);
                 return 0;
             case WmDestroy:
+                DeviceReader.NotificationReady = null;
+                DeviceReader.RetainNotifications([]);
                 widget.Dispose();
                 Remove(iconEntry);
                 window = 0;
