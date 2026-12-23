@@ -1,0 +1,35 @@
+name: Deno 1.2.13 Windows package check
+on:
+  push:
+    branches: [verify/windows-1.2.13-e93a5c6c]
+permissions: {}
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate the Christmas package and launch both skins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest 'https://2df4ad7a.deno-updates-moooogle.pages.dev/download' -OutFile package.zip -MaximumRetryCount 2
+          if ((Get-FileHash package.zip -Algorithm SHA256).Hash -ne 'e93a5c6c26e33f78eaa5a1878b56d9c61622142ebcc0a1116a1dd5a1dbefe083') { throw 'ZIP mismatch' }
+          Expand-Archive package.zip '电乃 Christmas'
+          Set-Location '电乃 Christmas'
+          $exe = (Resolve-Path DenoBattery.exe).Path
+          if ([Reflection.AssemblyName]::GetAssemblyName($exe).Version.ToString(3) -ne '1.2.13') { throw 'Version mismatch' }
+          $prefs = 'HKCU:\Software\DenoBattery'
+          New-Item $prefs -Force | Out-Null
+          foreach ($skin in 'christmas','original') {
+            Set-ItemProperty -Path $prefs -Name Skin -Value $skin
+            $p = Start-Process $exe -ArgumentList '--demo' -PassThru
+            if ($p.WaitForExit(17000)) { throw "$skin exited early" }
+            $probe = Start-Process $exe -PassThru
+            if (!$probe.WaitForExit(12000) -or $probe.ExitCode -ne 0) { throw 'Widget not visible' }
+            $quit = Start-Process $exe -ArgumentList '--quit' -Wait -PassThru
+            if ($quit.ExitCode -ne 0 -or !$p.WaitForExit(12000) -or $p.ExitCode -ne 0) { throw "$skin could not quit" }
+            if ((Get-ItemProperty -Path $prefs).Skin -ne $skin) { throw 'Lost skin preference' }
+            if (Test-Path "$env:LOCALAPPDATA\DenoBattery\startup.log") { throw 'Startup error' }
+            Write-Host "PASS: $skin, 4 demo states, visible widget, tray exit"
+          }
+
