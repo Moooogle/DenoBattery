@@ -4,7 +4,7 @@ using SkiaSharp;
 namespace DenoBattery;
 
 // The native layered window and the portable previews use the same premultiplied pixels.
-static class WidgetArtwork
+static partial class WidgetArtwork
 {
     public const int Width = 376;
     const int Top = 52, Divider = 160, RowHeight = 34, FirstRow = Divider + 23;
@@ -14,7 +14,8 @@ static class WidgetArtwork
     const uint Ink = 0xFF242031, Text = 0xFF3B3846, Muted = 0xFF706B81;
     const uint Violet = 0xFF6E5DB8, Low = 0xFFBC493E, Track = 0xFFE8E5F0;
     public const int TwoRowHeight = Divider + 12 + RowHeight * 2 + 10 + 9;
-    public static int HeightFor(WidgetState state) => TwoRowHeight + RowHeight * (state.Rows.Length - 2);
+    public static int HeightFor(WidgetState state) => HeightForRows(state.Rows.Length);
+    internal static int HeightForRows(int rows) => TwoRowHeight + RowHeight * (rows - 2);
 
     internal readonly record struct NameTip(SKRect Bounds, string Text, bool Inline);
 
@@ -273,19 +274,19 @@ static class WidgetArtwork
         }
     }
 
-    static void BatteryBar(SKCanvas c, SKPaint p, int y, float width, int percent, bool low, bool christmas)
+    static void BatteryBar(SKCanvas c, SKPaint p, int y, float width, int percent, bool low, bool christmas, int x = BarX)
     {
         p.Color = new SKColor(christmas ? 0xFFE3EDE9 : Track);
-        c.DrawRoundRect(BarX, y - 2, width, 4, 2, 2, p);
+        c.DrawRoundRect(x, y - 2, width, 4, 2, 2, p);
         if (percent <= 0) return;
 
         float fill = width * Math.Min(100, percent) / 100f;
         uint start = low ? 0xFFF3B084 : christmas ? 0xFF83C7AD : 0xFFBCA6ED;
         uint color = low ? 0xFFD9694A : christmas ? 0xFF29836B : 0xFF8E7BD6;
-        using var gradient = SKShader.CreateLinearGradient(new SKPoint(BarX, y), new SKPoint(BarX + fill, y),
+        using var gradient = SKShader.CreateLinearGradient(new SKPoint(x, y), new SKPoint(x + fill, y),
             [new SKColor(start), new SKColor(color)], null, SKShaderTileMode.Clamp);
         p.Shader = gradient;
-        c.DrawRoundRect(BarX, y - 2, fill, 4, 2, 2, p);
+        c.DrawRoundRect(x, y - 2, fill, 4, 2, 2, p);
         p.Shader = null;
     }
 

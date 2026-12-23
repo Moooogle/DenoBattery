@@ -28,6 +28,7 @@ sealed class BatteryTray : IDisposable
     private const string Preferences = @"HKEY_CURRENT_USER\Software\DenoBattery";
     private const uint LanguageFirst = 10;
     private const uint SkinFirst = 20;
+    private const uint StandardSize = 30, CompactSize = 31;
     private Language language;
     private UiText ui;
 
@@ -382,6 +383,19 @@ sealed class BatteryTray : IDisposable
     }
 #endif
 
+    private void AppendSizeMenu(nint menu)
+    {
+        nint choices = CreatePopupMenu();
+        if (choices == 0) return;
+        if (!AppendMenuW(menu, 0x10, (nuint)choices, ui.English ? "Widget size" : "组件大小"))
+        {
+            DestroyMenu(choices);
+            return;
+        }
+        AppendMenuW(choices, widget.Compact ? 0u : 8u, StandardSize, ui.English ? "Standard" : "标准");
+        AppendMenuW(choices, widget.Compact ? 8u : 0u, CompactSize, ui.English ? "Compact" : "紧凑");
+    }
+
     private void AppendSkinMenu(nint menu)
     {
         nint choices = CreatePopupMenu();
@@ -442,6 +456,7 @@ sealed class BatteryTray : IDisposable
             AppendMenuW(menu, 0x0800, 0, null);
             AppendMenuW(menu, 0, 3, ui.Visibility(widget.IsVisible));
             AppendSkinMenu(menu);
+            AppendSizeMenu(menu);
             AppendMenuW(menu, 0, 4, ui.Reset);
             if (!demo)
                 AppendMenuW(menu, LoginStartup.Enabled ? 8u : 0u, 5, ui.Startup);
@@ -466,6 +481,15 @@ sealed class BatteryTray : IDisposable
                 ChangeLanguage((Language)(command - LanguageFirst));
             if (command >= SkinFirst && command <= SkinFirst + (uint)WidgetSkin.Christmas)
                 ChangeSkin((WidgetSkin)(command - SkinFirst));
+            if (command is StandardSize or CompactSize)
+            {
+                try { widget.SetCompact(command == CompactSize); }
+                catch (Exception e) when (LoginStartup.RegistryError(e))
+                {
+                    MessageBoxW(window,ui.English ? "Couldn’t save the widget size. It will apply until you quit Deno."
+                        : "组件大小保存失败，本次运行仍然生效。",ui.App,0x30);
+                }
+            }
             if (command == 3)
                 widget.Toggle();
             if (command == 4)
