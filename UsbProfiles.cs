@@ -445,8 +445,15 @@ static partial class UsbProfiles
             else if (ports.Length == 9 && ports.Count(p => p.Interface(4) && p.Is(0xff59,0x61) &&
                 p.Duplex(65) && p.Feature == 0 && p.Product.Equals(port.Product,StringComparison.OrdinalIgnoreCase)) == 1)
             {
+                bool One(int mi,int page,int usage,int input,int output=0) =>
+                    ports.Count(p => p.Interface(mi) && p.Is(page,usage) && p.Input == input &&
+                        p.Output == output && p.Feature == 0) == 1;
+                bool layout = One(0,1,6,9,2) && One(1,1,2,6) && One(2,1,6,16) &&
+                    One(2,1,14,9) && One(2,1,128,2) && One(2,12,1,3) && One(2,0xffff,1,4);
                 profile = profile with { Model = port.Product.ToUpperInvariant() switch
                 {
+                    "YUNZII B98 PRO 2.4G" when layout => "YUNZII B98 PRO",
+                    "ERA75 2.4G WIRELESS" when layout => "ERA75",
                     "MINI 68 HE PRO DONGLE" => "MINI 68 HE PRO",
                     "SMART875" => "SMART875",
                     _ => profile.Model

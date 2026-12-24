@@ -93,6 +93,20 @@ static partial class UsbChecks
         }
 
         var silent = Make(aula);
+        var different = Make(aula);
+        for (int i=0; i<different.Shared.Count; i++)
+        {
+            var item = different.Shared[i];
+            different.Shared[i] = (item.Code,item.Parent,item.Port with {Product="ATAS ZA641"});
+        }
+        check(Scan(different)[1] is {Name:"",Kind:DeviceKind.Keyboard,ShowReceiver:true,Percent:null} &&
+            calls.Count==0 && !FeedbackReport.Build(different.Devices.ToArray(),trace.ToArray()).Contains("S98"),
+            "与 S98 六集合相同的其他键盘不冒用型号或厂商协议");
+        var generic = Make(compx);
+        var status = new DeviceReader.BatteryCaps { Page=0xff02,Usage=2,Report=6,Bits=8,Count=7,Max=255,Absolute=1 };
+        check(!status.Valid && Scan(generic)[1] is {Name:"",ShowReceiver:true,Percent:null} && calls.Count==0 &&
+            generic.Shared.Single(t=>t.Port.Page==0xff02).Port.Feature==8,
+            "九集合 FA70 的七字节状态数组不是标准电量，不索取第九字节或推断 RK98");
         silent.Devices.Add(new(Row(aula),"",DeviceKind.Keyboard,null,Connection.Usb));
         check(Scan(silent) is [_,{Kind:DeviceKind.Keyboard,ShowReceiver:true,Percent:null}] &&
             calls.Count==0 && silent.Devices.Count==2 && trace.Any(l=>l.Contains("WindowsBattery")),

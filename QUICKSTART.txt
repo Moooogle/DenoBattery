@@ -49,8 +49,9 @@ Deno retries missed samples. A reading at least 90 seconds old is marked Last on
 On restart, a recognized receiver can show its saved reading as Last.
 
 In live mode choose Feedback and device support from the tray menu. Choose an
-issue type and optionally describe the model and connection. Review or remove the
-diagnostics before sending. Only Send report contacts Cloudflare to create a private
+issue type and optionally describe the model and connection. Diagnostics are off
+by default. Check the box to preview the last scan and uncheck to remove it.
+Only clicking the send button contacts Cloudflare to create a private
 GitHub issue. Deno checks connectivity before choosing a route and sends the
 report only once per click. If no issue number appears, delivery is unconfirmed. Copy report
 copies the selected content locally. Leave out passwords and personal information.
@@ -102,6 +103,7 @@ GH-Proxy 查询版本，必要时直连 GitHub，不附带设备数据。可关�
 「无电量协议」表示没有专用的电量读取器。有线设备仍可显示连接状态。
 
 在正式模式下打开托盘菜单，选择「问题反馈与设备适配」。选好问题类型后，可以补充设备型号和连接方式。
-请查看诊断预览，也可以取消勾选。只有点击「发送反馈」才会经 Cloudflare 提交到私有 GitHub 仓库。
+每次反馈默认不附带诊断。勾选后可预览最近扫描的脱敏摘要，取消勾选即可移除。
+只有点击发送按钮才会经 Cloudflare 提交到私有 GitHub 仓库。
 发送前会先检查连接。若主入口不可用，会改用备用入口，每次点击只提交一次。
 请勿填写密码和个人信息。收到编号才表示提交成功。没有编号时可用「复制反馈」在本地保留副本。

@@ -1,5 +1,5 @@
 {
-  "version": "1.2.14",
-  "zh": "• 原版和圣诞皮肤都支持紧凑模式。右键小组件或点击托盘头像，选择「组件大小」→「紧凑」。\n• 保留电量数字、进度条和互动动画。悬停查看设备全名和状态，皮肤与大小分别记忆。",
-  "en": "• Compact mode is available for both Original and Christmas. Right-click the widget or click the tray icon and choose Widget size → Compact.\n• Keep the percentages, bars and animations. Hover a row for the device name and status. Deno remembers size and skin separately."
+  "version": "1.2.15",
+  "zh": "• 部分无线接收器现在可从 Windows 或标准 HID 字段读取电量。修复绿联、VGN 鼠标漏读及狼蛛 F87ProV2 唤醒后首次读取失败的问题。\n• 改进共用接收器的键盘型号识别。没有可靠读数时只显示连接状态。\n• 反馈默认不附带诊断。仅在反馈窗口主动勾选后才生成脱敏预览，发送前可取消。",
+  "en": "• Read battery levels from Windows or standard HID fields on supported receivers. Fix missed readings on UGREEN and VGN mice and retry the first read after an AULA F87ProV2 wakes up.\n• Identify more keyboards that share receiver IDs. Show only the connection status when no reliable reading is available.\n• Diagnostics are off by default. Opt in from the feedback window to preview a redacted summary. Uncheck it any time before sending."
 }

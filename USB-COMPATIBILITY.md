@@ -11,6 +11,9 @@
 
 ## 接收器的备用电量来源
 
+- [YUNZII B98 PRO](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5231) 和 [ERA75](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/1111) 的九个集合、长度和编号一致。仅在两处产品名相符、九个集合齐全时标注型号。沿用现有协议，不从型号推断电量。[ATAS ZA641](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5085) 与狼蛛 S98 的六个集合也相同，不能只凭布局标作 S98。
+- [RK98 实测更正](https://github.com/wushuai0802/myfinder-device-battery/issues/3982#issuecomment-7999646239)指出，报告 06 只有七字节负载，第九字节超出报告范围。充电前后不变的状态不能换算为电量。[绿联 0043 实测](https://github.com/School-User/ugreen-mouse-hyprland#protocol-notes)的 B5 67 也不是可验证的电量值，不套用另一接收器的 B5 33 命令。
+
 - 绿联和 VGN 鼠标有可用的标准电量字段时先读该字段，包括有效的 0%。若读取未取得值，只有名称与接口组合均通过原有检查的接收器才会尝试专用查询。若设备正在读取或处于限频期，则不追加查询。离线测试从接口分组运行到面板选行，模拟标准字段失效、同编号双接收器、独立键鼠和多接口共存，不能代替具体固件的实物验证。
 
 - 对已匹配的 `0C45:FEFE`、`1A2C:7FFF`、`25A7:FA70` 键盘和 `2B89:0043` 鼠标，已有读数优先。没有电量时，检查当前 USB 父设备和对应的 [Windows 设备容器](https://learn.microsoft.com/windows/apps/develop/devices-sensors/device-information-properties)是否提供 [System.Devices.BatteryLife](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterylife)。只接受同一在线设备提供的 0–100 单字节百分比，拒绝共享容器、已知蓝牙容器、读取中换设备和未知状态。设备路径及容器标识仅留在本机。

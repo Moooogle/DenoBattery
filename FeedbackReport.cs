@@ -81,6 +81,8 @@ sealed class FeedbackReport
         ("0C45:FEFE", "AULA MINI 60 HE PRO") => "AULA MINI 60 HE PRO",
         ("0C45:FEFE", "MINI 68 HE PRO") => "MINI 68 HE PRO",
         ("0C45:FEFE", "SMART875") => "SMART875",
+        ("0C45:FEFE", "YUNZII B98 PRO") => "YUNZII B98 PRO",
+        ("0C45:FEFE", "ERA75") => "ERA75",
         ("0C45:FEFE", "AJAZZ AK980 PRO") => "AJAZZ AK980 PRO",
         ("0C45:FEFE", "AJAZZ AK820MAX") => "AJAZZ AK820MAX",
         ("7768:642C", "INPHIC") => "Inphic",

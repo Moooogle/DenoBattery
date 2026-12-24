@@ -28,18 +28,30 @@ static partial class UsbChecks
         const string s98 = @"USB\VID_1A2C&PID_7FFF\three";
         const string shared = @"USB\VID_0C45&PID_FEFE\four";
         const string page = @"HID#VID_0C45&PID_FEFE&MI_03#four";
-        UsbTarget SharedKeyboard(string product,string sibling)
+        UsbTarget SharedKeyboard(string product,string sibling,int mouseLength=6)
         {
             HidPort[] ports = [
                 new(page,0xff60,0x61,33,33,0,product),
                 new("hid&mi_04",0xff59,0x61,65,65,0,sibling),
                 new("hid&mi_02",0xffff,1,4,0,0),new("hid&mi_00",1,6,9,2,0),
-                new("hid&mi_01",1,2,6,0,0),new("hid&mi_02",12,1,3,0,0),
+                new("hid&mi_01",1,2,mouseLength,0,0),new("hid&mi_02",12,1,3,0,0),
                 new("hid&mi_02",1,128,2,0,0),new("hid&mi_02",1,6,16,0,0),new("hid&mi_02",1,14,9,0,0)];
             return Target("0C45:FEFE",ports);
         }
         var smart = SharedKeyboard("SMART875","SMART875");
         var mini = SharedKeyboard("MINI 68 HE PRO Dongle","MINI 68 HE PRO Dongle");
+        foreach (var (product,name) in new[]{("YUNZII B98 PRO 2.4G","YUNZII B98 PRO"),("ERA75 2.4G WIRELESS","ERA75")})
+        {
+            var target = SharedKeyboard(product,product);
+            var row = target.Reading(null);
+            check(row.Name == name && row.Kind == DeviceKind.Keyboard && row.ShowReceiver && !row.HasReading &&
+                target.Profile.Protocol == BatteryProtocol.Sonix &&
+                FeedbackReport.Build([row],[]).Contains("model="+name) &&
+                SharedKeyboard(product,"different").Reading(null).Name == "" &&
+                SharedKeyboard(product,product,7).Reading(null).Name == "" &&
+                SharedKeyboard(product+"-serial",product+"-serial").Reading(null).Name == "",
+                name+" 核对九个集合和双接口产品名，仅识别键盘，不推断电量或增加命令");
+        }
         check(smart.Profile.Protocol == BatteryProtocol.Sonix && smart.Reading(null).Name=="SMART875" &&
             mini.Profile.Protocol == BatteryProtocol.Sonix && mini.Reading(null).Name=="MINI 68 HE PRO" &&
             SharedKeyboard("SMART875","different").Reading(null).Name=="" &&
