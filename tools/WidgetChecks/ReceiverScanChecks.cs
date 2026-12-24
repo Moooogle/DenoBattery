@@ -62,7 +62,7 @@ static partial class UsbChecks
         var calls = new List<BatteryProtocol>();
         var trace = new List<string>();
         BatteryDevice[] Scan(DeviceReader.ReceiverInventory scan,int? standard=null,int? os=null,bool deferred=false,
-            Func<string,int?>? osReading=null)
+            Func<string,int?>? osReading=null,Func<HidPort,string,Guid,DeviceReader.HidBattery?>? child=null)
         {
             calls.Clear(); trace.Clear();
             var ids = new Dictionary<string,Guid>();
@@ -88,11 +88,50 @@ static partial class UsbChecks
                 return Task.FromResult(new DeviceReader.PollResult(values,Evidence:probe.Evidence));
             }
             DeviceReader.ReadReceivers(scan,Poll,Container,(parent,_)=>Task.FromResult(
-                osReading==null ? os : osReading(parent)),trace.Add).GetAwaiter().GetResult();
+                osReading==null ? os : osReading(parent)),trace.Add,child==null ? null : port => {
+                    string parent=scan.Ports.Concat(scan.Shared).Single(x=>x.Port==port).Parent;
+                    return child(port,parent,Container(parent));
+                }).GetAwaiter().GetResult();
             return WidgetState.From(scan.Devices.ToArray(),[]).Rows;
         }
 
+        foreach (var code in new[]{aula,compx,keyboard,green})
+        {
+            var sample = Make(code);
+            if (code==green)
+            {
+                var control=sample.Shared.Single(x=>x.Port.Page==0xffb5);
+                sample.Shared.Remove(control);
+                sample.Shared.Add((code,control.Parent,control.Port with {Product=""}));
+            }
+            int index = code==green ? 0 : 1;
+            int level = code==compx ? 0 : 41;
+            var rows=Scan(sample,child:(port,parent,id) => {
+                if (port.Is(1,index==0 ? 6 : 2) || port.Page==0xff59) throw new Exception("wrong function");
+                if (port.Page==1) return new(parent,id,255,null);
+                return code==aula ? new(parent,id,level,null) : new(parent,id,null,level);
+            });
+            var report=FeedbackReport.Build(sample.Devices.ToArray(),trace.ToArray());
+            check(rows[index].Percent==level && !rows[index].ShowReceiver && report.Contains("WindowsHid  ") &&
+                !report.Contains("fixture") && (code==keyboard ? calls is [BatteryProtocol.Sonix] : calls.Count==0),
+                code+" 的模拟 Windows 子设备或接口电量可独立补读，保留 0%，不查模拟键鼠和灯效页");
+        }
+        check(Scan(Make(aula),os:0,child:(_,_,_)=>throw new Exception("unnecessary"))[1].Percent==0 &&
+            Scan(Make(green),child:(_,_,_)=>throw new Exception("unnecessary"))[0].Percent==88,
+            "父设备真实零值和已验证厂商读数优先，不追加子设备属性查询");
+        check(Scan(Make(compx),child:(_,p,id)=>new(p,id,62,63))[1].ShowReceiver &&
+            trace.Any(l=>l.Contains("WindowsHid") && l.Contains("Ambiguous")) &&
+            Scan(Make(aula),child:(_,p,id)=>new(p+"x",id,88,88))[1].ShowReceiver &&
+            Scan(Make(aula),child:(_,p,_)=>new(p,Guid.NewGuid(),82,82))[1].ShowReceiver &&
+            Scan(Make(aula),child:(_,p,id)=>new(p,id,101,255))[1].ShowReceiver,
+            "子设备和接口电量冲突、父设备变化、容器不符或越界时不显示百分比");
         var silent = Make(aula);
+        var namedKeyboard = new BatteryDevice(Row(green),"UGREEN Keyboard",DeviceKind.Keyboard,null,Connection.Usb);
+        var composite = new DeviceReader.ReceiverInventory([namedKeyboard]);
+        composite.Shared.AddRange(Make(green).Shared);
+        check(Scan(composite)[1].Id==namedKeyboard.Id && calls.Count==0 &&
+            !composite.Devices.Any(d=>d.Kind==DeviceKind.Mouse),
+            "父设备已确认键盘时不能由泛称绿联接收器覆盖，也不执行鼠标备用查询");
         var different = Make(aula);
         for (int i=0; i<different.Shared.Count; i++)
         {
@@ -129,6 +168,15 @@ static partial class UsbChecks
             twins.Devices.Single(d=>d.Id==Row(aula)).Percent==83 &&
             !FeedbackReport.Build(twins.Devices.ToArray(),trace.ToArray()).Contains("second"),
             "同编号双接收器只取各自的模拟系统值，低电量优先且诊断不含实例路径");
+        var byChild = Make(aula);
+        byChild.Shared.AddRange(twins.Shared.Where(t=>t.Parent==other));
+        var separate = Scan(byChild,child:(_,parent,id)=>new(parent,id,null,parent==other ? 21 : 79));
+        check(separate[1].Percent==21 && separate[1].Id=="usb:"+other &&
+            byChild.Devices.Single(d=>d.Id==Row(aula)).Percent==79 && calls.Count==0,
+            "同一型号两套设备并存，子接口电量只回填各自的物理键盘");
+        check(Scan(Make(aula),child:(port,p,id)=>new(p,id,port.Page==1?69:42,null))[1].ShowReceiver &&
+            trace.Last().Contains("Ambiguous"),
+            "同一接收器的不同接口读数不一致时不任选一个");
         var levels = Make(compx,green);
         levels.Devices.Add(new("xinput:1","",DeviceKind.Gamepad,null,Connection.Wired));
         levels.Devices.Add(new(Row(green),"",DeviceKind.Mouse,null,Connection.Usb));

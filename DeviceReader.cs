@@ -29,7 +29,7 @@ static partial class DeviceReader
         readonly List<string> details = [], results = [];
         public void Add(string line)
         {
-            var list = line.Contains("  reply=") || line.Contains("  WindowsBattery  ") ||
+            var list = line.Contains("  reply=") || line.Contains("  WindowsBattery  ") || line.Contains("  WindowsHid  ") ||
                 line.Contains("  G2Ble  ") ? results : details;
             if (list.Count < 100) list.Add(line);
         }
@@ -138,7 +138,7 @@ static partial class DeviceReader
             var id = ReceiverContainer(parent);
             return bluetooth.HasContainer(id) ? Guid.Empty : id;
         }
-        await ReadReceivers(scan,PollBounded,UsbOnlyContainer,ReadContainerBattery,diagnostic);
+        await ReadReceivers(scan,PollBounded,UsbOnlyContainer,ReadContainerBattery,diagnostic,ReadHidBattery);
         return Finish();
     }
 
@@ -156,7 +156,8 @@ static partial class DeviceReader
     }
 
     internal static async Task ReadReceivers(ReceiverInventory scan,Func<UsbTarget,Task<PollResult>> poll,
-        Func<string,Guid> container,Func<string,Guid,Task<int?>> readWindows,Action<string> diagnostic)
+        Func<string,Guid> container,Func<string,Guid,Task<int?>> readWindows,Action<string> diagnostic,
+        Func<HidPort,HidBattery?>? readHid = null)
     {
         var devices = scan.Devices;
         var candidates = scan.Candidates;
@@ -171,8 +172,10 @@ static partial class DeviceReader
             string id = "usb:" + group.Key;
             if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70") &&
                 devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
-            var device = UsbProfiles.SharedInput(group.First().Code, id, group.Select(x => x.Port).ToArray());
-            if (device == null)
+            var collections = group.Select(x => x.Port).ToArray();
+            var device = UsbProfiles.SharedInput(group.First().Code, id, collections);
+            if (device == null || group.First().Code == "2B89:0043" &&
+                candidates.TryGetValue(id,out var prior) && prior.Kind == DeviceKind.Keyboard)
             {
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
                 continue;
@@ -181,7 +184,7 @@ static partial class DeviceReader
             devices.Add(device);
             candidates[id] = device;
             if (group.First().Code is "1A2C:7FFF" or "25A7:FA70" or "2B89:0043")
-                windowsSources.Add(new(group.Key,device.Id,device.Kind));
+                windowsSources.Add(new(group.Key,device.Id,device.Kind,collections));
         }
         // A descriptor can advertise a battery value that never answers.
         // Keep the validated vendor path as a fallback on that same parent.
@@ -193,7 +196,7 @@ static partial class DeviceReader
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
-            if (!candidates.TryGetValue(id,out var mouse)) continue;
+            if (!candidates.TryGetValue(id,out var mouse) || mouse.Kind != DeviceKind.Mouse) continue;
             var collections = group.Select(x => x.Port).ToArray();
             var vendor = group.First().Code == "2B89:0043"
                 ? UgreenTarget(id,collections) : DragonflyTarget(mouse,collections);
@@ -212,7 +215,7 @@ static partial class DeviceReader
             if (target?.Code == "0C45:FEFE" && target.Profile.Kind == DeviceKind.Keyboard)
             {
                 var receiver = target.Reading(null);
-                windowsSources.Add(new(group.Key,receiver.Id,receiver.Kind));
+                windowsSources.Add(new(group.Key,receiver.Id,receiver.Kind,collections));
                 // Keep working vendor reads. Some firmware may also expose a
                 // discrete HID battery value on another collection.
                 var fields = standard.Where(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase))
@@ -278,7 +281,7 @@ static partial class DeviceReader
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
         }
-        await FillReceiverLevels(devices,windowsSources,container,readWindows,diagnostic);
+        await FillReceiverLevels(devices,windowsSources,container,readWindows,diagnostic,readHid);
     }
 
     internal static UsbTarget? UgreenTarget(string id, HidPort[] ports)
@@ -321,8 +324,11 @@ static partial class DeviceReader
     internal static void RemoveInputFallback(List<BatteryDevice> devices, string parent) =>
         devices.RemoveAll(d => d.Id.Equals("usb:" + parent, StringComparison.OrdinalIgnoreCase));
 
-    private static string? UsbParent(string path)
+    private static string? UsbParent(string path) => UsbParent(path,out _);
+
+    private static string? UsbParent(string path,out uint child)
     {
+        child = 0;
         // Resolve the device instance property, not the collection suffix (Col01 etc.).
         var instance = new PropertyKey(new Guid("78c34fc8-104a-4aca-9ea4-524d52996e57"), 256);
         var bytes = new byte[1024];
@@ -331,6 +337,7 @@ static partial class DeviceReader
             type != 18 || size > bytes.Length) return null;
         var id = System.Text.Encoding.Unicode.GetString(bytes, 0, (int)size).TrimEnd('\0');
         if (CM_Locate_DevNodeW(out var node, id, 0) != 0) return null;
+        child = node;
         for (int i = 0; i < 6 && CM_Get_Parent(out var parent, node, 0) == 0; i++)
         {
             node = parent;

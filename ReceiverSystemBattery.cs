@@ -6,7 +6,8 @@ namespace DenoBattery;
 
 static partial class DeviceReader
 {
-    internal sealed record ReceiverSource(string Parent, string Id, DeviceKind Kind);
+    internal sealed record ReceiverSource(string Parent, string Id, DeviceKind Kind, HidPort[]? Ports = null);
+    internal readonly record struct HidBattery(string Parent,Guid ContainerId,int? Node,int? Interface);
     static readonly PropertyKey UsbBatteryLife = new(new("49cd1f76-5626-4b17-a4e8-18b4aa1a2213"),10);
 
     static Guid ReceiverContainer(string parent)
@@ -46,10 +47,66 @@ static partial class DeviceReader
 #endif
     }
 
+    // These are Windows PnP properties only. Never open a stream or request
+    // an input report from a keyboard or a mouse.
+    static HidBattery? ReadHidBattery(HidPort port)
+    {
+        if (UsbParent(port.Path,out uint node) is not string parent || !IsConnected(node)) return null;
+        var container = Container(node);
+        if (container == Guid.Empty || container == SystemContainer) return null;
+        var key = UsbBatteryLife;
+        var bytes = new byte[1];
+        uint size = 1;
+        int? onInterface = CM_Get_Device_Interface_PropertyW(port.Path,ref key,out uint type,bytes,ref size,0) == 0 &&
+            type == 3 && size == 1 ? bytes[0] : null;
+        int? onNode = ReadProperty(node,key,3,bytes,out size) && size == 1 ? bytes[0] : null;
+        if (onInterface == null && onNode == null) return null;
+        if (!IsConnected(node) || Container(node) != container ||
+            !parent.Equals(UsbParent(port.Path,out uint current),StringComparison.OrdinalIgnoreCase) || current != node)
+            return null;
+        return new(parent,container,onNode,onInterface);
+    }
+
+    static (int? Level,ProbeIssue Issue) HidLevel(ReceiverSource source,Guid id,Func<HidPort,HidBattery?> read)
+    {
+        int? value = null;
+        string? code = UsbProfiles.HardwareId(source.Parent);
+        foreach (var port in source.Ports ?? [])
+        {
+            // Composite devices emulate other kinds of input. Only consult
+            // the matching primary function and its known control collection.
+            bool relevant = code switch {
+                "2B89:0043" => port.Is(1,2) || port.Is(0xffb5,1),
+                "1A2C:7FFF" => port.Is(1,6) || port.Is(0xff01,1),
+                "25A7:FA70" => port.Is(1,6) || port.Is(0xff02,2),
+                "0C45:FEFE" => port.Is(1,6) || port.Is(0xff60,0x61) && port.Interface(3),
+                _ => false
+            };
+            if (!relevant || UsbProfiles.HardwareId(port.Path) != code) continue;
+            HidBattery? result;
+            try { result = read(port); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return (null,ProbeEvidence.Failure(ex));
+            }
+            if (result is not { } sample) continue;
+            if (sample.ContainerId != id || !source.Parent.Equals(sample.Parent,StringComparison.OrdinalIgnoreCase))
+                return (null,ProbeIssue.Changed);
+            foreach (var n in new[]{sample.Node,sample.Interface})
+            {
+                if (n is not (>= 0 and <= 100)) continue;
+                if (value.HasValue && value != n) return (null,ProbeIssue.Ambiguous);
+                value = n;
+            }
+        }
+        return (value,value.HasValue ? ProbeIssue.None : ProbeIssue.NoValue);
+    }
+
     // Match the current physical parent, not the VID/PID, brand or row order.
     // No discovery, pairing or vendor request. Never substitute a BT reading.
     internal static async Task FillReceiverLevels(List<BatteryDevice> devices, List<ReceiverSource> sources,
-        Func<string,Guid> container, Func<string,Guid,Task<int?>> read, Action<string> diagnostic)
+        Func<string,Guid> container, Func<string,Guid,Task<int?>> read, Action<string> diagnostic,
+        Func<HidPort,HidBattery?>? readHid = null)
     {
         if (sources.Count == 0) return;
         var groups = sources.GroupBy(s => container(s.Parent)).ToArray();
@@ -83,7 +140,19 @@ static partial class DeviceReader
                 diagnostic($"{code}  WindowsBattery  {source.Kind} {level}%");
                 devices[index] = devices[index] with {Percent=level,ShowReceiver=false};
             }
-            else Miss(source,issue);
+            else
+            {
+                Miss(source,issue);
+                if (readHid == null || source.Ports == null) continue;
+                var (child,reason) = HidLevel(source,id,readHid);
+                if (container(source.Parent) != id) { Miss(source,ProbeIssue.Changed); continue; }
+                if (child.HasValue)
+                {
+                    diagnostic($"{code}  WindowsHid  {source.Kind} {child}%");
+                    devices[index] = devices[index] with {Percent=child,ShowReceiver=false};
+                }
+                else diagnostic($"{code}  WindowsHid  无有效读数 / no valid reply  {new ProbeEvidence(Issue:reason).Summary}");
+            }
         }
 
         static bool Matches(BatteryDevice d,ReceiverSource source) =>

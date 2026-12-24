@@ -90,6 +90,13 @@ static partial class UsbChecks
         var b5 = P(1,0xffb5,1,8,8,0,"UGREEN Receiver");
         HidPort[] layout = [boot,P(1,1,2,7),P(2,1,6,16),P(2,1,128,2),P(2,12,1,3)];
         var ugreen = DeviceReader.UgreenTarget("usb:m",[..layout,b5])!;
+        foreach (var product in new[]{"UGREEN Keyboard","UGREEN-K552"})
+        {
+            HidPort[] conflict = [boot with {Product=product},..layout[1..],b5];
+            check(UsbProfiles.SharedInput("2B89:0043","usb:k",conflict)==null &&
+                DeviceReader.UgreenTarget("usb:k",conflict)==null,
+                product+" 与泛称接收器的身份冲突，不按鼠标发送厂商命令");
+        }
         var request = Packet(8,0xb5,1);
         check(keyboard is {Kind:DeviceKind.Keyboard,Name:"",ShowReceiver:true,Percent:null} &&
             UsbProfiles.SharedInput("25A7:FA70","usb:k",shared[..^1]) == null &&

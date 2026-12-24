@@ -100,5 +100,19 @@ static partial class UsbChecks
         Fill(changed,[f,Key(s98)],p=>p==s98 ? b : a);
         check(changed is [{Percent:63,Name:""},{Percent:82,Name:""}],
             "共享 FEFE 控制接口和 7FFF 键盘按各自物理父设备匹配模拟系统电量，不推断具体型号");
+        var hid = Key(s98) with {Ports=[new(@"HID#VID_1A2C&PID_7FFF&MI_00#fixture",1,6,65,2,0)]};
+        List<BatteryDevice> hotplug = [Row(hid)];
+        var active = a;
+        void Fallback(Func<HidPort,DeviceReader.HidBattery?> sample) =>
+            DeviceReader.FillReceiverLevels(hotplug,[hid],_=>active,(_,_)=>Task.FromResult<int?>(null),
+                trace.Add,sample).GetAwaiter().GetResult();
+        Fallback(_=>{active=b;return new(s98,a,60,null);});
+        check(hotplug[0].ShowReceiver && !hotplug[0].HasReading && trace.Last().Contains("Changed"),
+            "补读接口期间更换同编号接收器，丢弃拔出前的读数");
+        Fallback(_=>throw new UnauthorizedAccessException("sensitive-path"));
+        var failure=FeedbackReport.Build(hotplug.ToArray(),trace.ToArray());
+        check(!hotplug[0].HasReading && failure.Contains("WindowsHid  无有效读数 / no valid reply  reply=None bytes=0 issue=AccessDenied")
+            && !failure.Contains("sensitive-path") && !failure.Contains("fixture"),
+            "子设备属性被拒绝时只报告原因，不泄露路径或中断扫描");
     }
 }

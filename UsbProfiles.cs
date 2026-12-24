@@ -146,7 +146,10 @@ static partial class UsbProfiles
             ports.Count(p => p.Interface(1) && p.Is(1,6) && p.Input == 8 && p.Output == 0 && p.Feature == 0) == 3 &&
             !ports.Any(p => p.Product.IndexOf("mouse",StringComparison.OrdinalIgnoreCase) >= 0))
             return new(id,"",DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
-        if (code == "2B89:0043" && ports.Length == 6 && One(0,1,6,9,2) && One(1,1,2,7) &&
+        if (code == "2B89:0043" && ports.Length == 6 &&
+            !ports.Any(p => p.Product.IndexOf("keyboard",StringComparison.OrdinalIgnoreCase) >= 0 ||
+                p.Product.IndexOf("K552",StringComparison.OrdinalIgnoreCase) >= 0) &&
+            One(0,1,6,9,2) && One(1,1,2,7) &&
             One(1,0xffb5,1,8,8) && One(2,1,6,16) && One(2,1,128,2) && One(2,12,1,3))
             return new(id,"",DeviceKind.Mouse,null,Connection.Receiver,ShowReceiver:true);
         // Validate the control collection independently of the FF60 sibling.
