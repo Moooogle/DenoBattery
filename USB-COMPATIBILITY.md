@@ -9,6 +9,12 @@
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
 
+## 1.2.16 无线键盘
+
+- 迈从 G87 V2 与其他键盘共用 `3837:3033`。按[九个 HID 集合](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5237)识别键盘接收器。只有 MI_01 的产品名为 `MCHOSE G87 V2 2.4G`、其他产品名无冲突、0001:0000 双向均为无编号 65 字节报告时才查询。按[公开协议](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/mchose_glw_keyboard.py)只读活动配置索引及两段配置，核对命令、长度、偏移和电量范围。不更改配置，不记录配置内容。[其他项目的实机读数](https://github.com/wushuai0802/myfinder-device-battery/issues/3944)与电乃的离线模拟回放分开评价。
+- [GS3101T-PRO](https://github.com/wushuai0802/myfinder-device-battery/issues/4028) 与[狼途 T87](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 同用 `0C45:FEFE`，要求九集合及两个控制接口产品名一致。仅对匹配的 GS3101T-PRO 按[高斯驱动](https://ganss.driveall.cn/assets/layout-classic-ExAYBiru.js)的 GET_DEVICE_INFO 读取 FF60 双页，在两页回显正确、设备标识为 0C45:8009、模式为 2 且电量为 1–100 时采信。设备标识和模式为保守筛选条件，尚无该型号实机原始应答验证。T87 只补充型号识别。
+- [K600S 采样](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5066#issuecomment-8018537553)中 557 次读取的报告 06 不变，不能据此推断电量。[狼途 L98](https://github.com/wushuai0802/myfinder-device-battery/issues/4100) 与狼蛛 S98 也有相同的六集合，不能据此区分型号或套用电量命令。
+
 ## 接收器的备用电量来源
 
 - 当 USB 父设备和设备容器没有有效电量时，对以下四类已匹配的接收器检查同一物理设备的 [HID 接口属性](https://learn.microsoft.com/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_device_interface_propertyw)和子设备节点上的 [BatteryLife](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterylife)。只读 Windows 已提供的属性，不打开输入流，不发新命令。仅接受设备类别匹配、容器唯一、读取前后身份一致、各有效来源不冲突的 0–100 单字节值。反馈中用 `WindowsHid` 区别于父设备和容器的 `WindowsBattery`。此路径用合成属性和接口组合验证，具体固件是否上报仍需实测。

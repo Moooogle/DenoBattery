@@ -40,7 +40,8 @@ static partial class UsbChecks
         }
         var smart = SharedKeyboard("SMART875","SMART875");
         var mini = SharedKeyboard("MINI 68 HE PRO Dongle","MINI 68 HE PRO Dongle");
-        foreach (var (product,name) in new[]{("YUNZII B98 PRO 2.4G","YUNZII B98 PRO"),("ERA75 2.4G WIRELESS","ERA75")})
+        foreach (var (product,name) in new[]{("YUNZII B98 PRO 2.4G","YUNZII B98 PRO"),("ERA75 2.4G WIRELESS","ERA75"),
+            ("Langtu T87-2.4G","Langtu T87")})
         {
             var target = SharedKeyboard(product,product);
             var row = target.Reading(null);
@@ -52,6 +53,28 @@ static partial class UsbChecks
                 SharedKeyboard(product+"-serial",product+"-serial").Reading(null).Name == "",
                 name+" 核对九个集合和双接口产品名，仅识别键盘，不推断电量或增加命令");
         }
+        const string ganssName = "GS3101T-PRO 2.4G";
+        var ganss = SharedKeyboard(ganssName,ganssName);
+        var first = Packet(33,0,0xaa,16,24);
+        var second = Packet(33,0,0xaa,16,24,24,0,0,1);
+        byte[] Info(byte pid=9,byte mode=2,byte level=45)
+        {
+            var frame=Packet(33,0,0x55,16,24);
+            frame[13]=0x45; frame[14]=12; frame[15]=pid; frame[16]=0x80;
+            frame[25]=mode; frame[26]=level;
+            return frame;
+        }
+        var end = Packet(33,0,0x55,16,24,24,0,0,1);
+        check(ganss.Profile.Protocol == BatteryProtocol.HfdKeyboard && ganss.Port.Interface(3) &&
+            FeedbackReport.Build([ganss.Reading(null)],[]).Contains("model=GS3101T-PRO") &&
+            SharedKeyboard(ganssName,"other").Profile.Protocol == BatteryProtocol.Sonix &&
+            SharedKeyboard(ganssName,ganssName,7).Profile.Protocol == BatteryProtocol.Sonix &&
+            Replay(ganss,(first,Info()),(second,end))==45,
+            "GS3101T-PRO 双接口同名及九集合匹配后仅从 FF60 读取双页模拟设备信息");
+        check(Replay(ganss,(first,Info(0x44)))==null && Replay(ganss,(first,Info(mode:1)))==null &&
+            Replay(ganss,(first,Info(level:101)))==null && Replay(ganss,(first,Info(level:0)))==null &&
+            Replay(ganss,(first,Info()),(second,null))==null && Replay(ganss,(first,Info()),(second,Info()))==null,
+            "GS3101T-PRO 拒绝其他型号、有线模式、空值、越界、重复页和缺页");
         check(smart.Profile.Protocol == BatteryProtocol.Sonix && smart.Reading(null).Name=="SMART875" &&
             mini.Profile.Protocol == BatteryProtocol.Sonix && mini.Reading(null).Name=="MINI 68 HE PRO" &&
             SharedKeyboard("SMART875","different").Reading(null).Name=="" &&

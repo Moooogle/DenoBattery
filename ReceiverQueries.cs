@@ -6,6 +6,13 @@ static partial class UsbQueries
     static async Task<int?> KeyboardStatus(UsbTarget d, Exchange send)
     {
         bool x87 = d.Profile.Model.Length == 0;
+        if (d.Profile.Model == "GS3101T-PRO")
+        {
+            if (d.Code != "0C45:FEFE" || !d.Port.Interface(3) || !d.Port.Is(0xff60,0x61) ||
+                !d.Port.Duplex(33) || d.Port.Feature != 0 ||
+                !d.Port.Product.Equals("GS3101T-PRO 2.4G",StringComparison.OrdinalIgnoreCase)) return null;
+            return await DeviceInfoBattery(send,33,0x09,secondPage:true);
+        }
         if (d.Profile.Model is "AJAZZ AK980 PRO" or "AJAZZ AK820MAX")
             return await AjazzKeyboardStatus(d,send);
         var ask = Frame(33,0,0xaa,0x10,0x18);
@@ -44,17 +51,21 @@ static partial class UsbQueries
         }
         else if (max || size != 65) return null;
 
-        // AK820 MAX echoes the old query with level zero. Its two 24-byte
-        // pages and the AK980 48-byte transaction use the same data offsets.
+        return await DeviceInfoBattery(send,size,max ? (byte)0x44 : (byte)0x39,secondPage:max);
+    }
+
+    // Only the exact model determines the expected product in device info.
+    // The shared receiver PID alone cannot identify a keyboard.
+    static async Task<int?> DeviceInfoBattery(Exchange send, int size, byte pid, bool secondPage)
+    {
         byte length = size == 65 ? (byte)48 : (byte)24;
-        byte pid = max ? (byte)0x44 : (byte)0x39;
         var request = Frame(size,0,0xaa,0x10,length);
         if (size == 65) request[7] = 1;
         var info = await send(request, b => b.Length == size && Starts(b,0,0x55,0x10,length,0,0) &&
             b[13] == 0x45 && b[14] == 0x0c && b[15] == pid && b[16] == 0x80 &&
             b[25] == 2 && b[26] is > 0 and <= 100,500);
         if (info == null) return null;
-        if (max)
+        if (secondPage)
         {
             var tail = await send(Frame(33,0,0xaa,0x10,24,24,0,0,1),
                 b => b.Length == 33 && Starts(b,0,0x55,0x10,24,24,0,0,1),500);

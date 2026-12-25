@@ -87,7 +87,7 @@ static partial class DeviceReader
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
             bool g2 = id is "35BB:A209" or "35BB:A009";
-            bool shared = id is "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043";
+            bool shared = id is "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033";
             if (id == null || code == null && !usbOnly && !g2 && !shared && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
@@ -170,7 +170,7 @@ static partial class DeviceReader
         foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
-            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70") &&
+            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70" or "3837:3033") &&
                 devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
             var collections = group.Select(x => x.Port).ToArray();
             var device = UsbProfiles.SharedInput(group.First().Code, id, collections);
@@ -192,14 +192,19 @@ static partial class DeviceReader
             if (candidates.TryGetValue("usb:" + group.Key, out var input) &&
                 StandardTarget(group.First().Code,input,group.Select(x => (x.Port,x.Type))) is { } target)
                 targets.Add(target);
-        foreach (var group in sharedPorts.Where(x => x.Code is "2B89:0043" or "391D:1A37")
+        foreach (var group in sharedPorts.Where(x => x.Code is "2B89:0043" or "391D:1A37" or "3837:3033")
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
-            if (!candidates.TryGetValue(id,out var mouse) || mouse.Kind != DeviceKind.Mouse) continue;
+            if (!candidates.TryGetValue(id,out var device)) continue;
             var collections = group.Select(x => x.Port).ToArray();
-            var vendor = group.First().Code == "2B89:0043"
-                ? UgreenTarget(id,collections) : DragonflyTarget(mouse,collections);
+            var vendor = (group.First().Code,device.Kind) switch
+            {
+                ("2B89:0043",DeviceKind.Mouse) => UgreenTarget(id,collections),
+                ("391D:1A37",DeviceKind.Mouse) => DragonflyTarget(device,collections),
+                ("3837:3033",DeviceKind.Keyboard) => UsbProfiles.GlwTarget(device,collections),
+                _ => null
+            };
             if (vendor == null) continue;
             var primary = targets.FirstOrDefault(t => t.Profile.Protocol == BatteryProtocol.StandardHid &&
                 string.Equals(t.InputId,id,StringComparison.OrdinalIgnoreCase));

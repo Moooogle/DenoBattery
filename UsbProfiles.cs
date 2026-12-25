@@ -10,7 +10,7 @@ enum BatteryProtocol
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
-    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush
+    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -40,6 +40,8 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
         if (Profile.Protocol == BatteryProtocol.InphicSle)
             return new(Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
+        if (Profile.Protocol == BatteryProtocol.GlwKeyboard)
+            return new(InputId ?? Port.Path,name,DeviceKind.Keyboard,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol == BatteryProtocol.DragonflyStatus || Code == "2B89:0043" && Profile.Protocol == BatteryProtocol.Hs6209)
             return new(InputId ?? Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol is BatteryProtocol.ByPush or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
@@ -141,6 +143,13 @@ static partial class UsbProfiles
     {
         // These receivers also enumerate a mouse or keyboard emulation device.
         // Only the complete layout identifies the primary input. No vendor I/O.
+        if (code == "3837:3033" && ports.Length == 9 && One(0,1,6,9,2) && One(1,1,0,65,65) &&
+            One(2,0xff31,0x74,65,65) && One(3,0xff70,0x71,65,65) && One(4,12,1,3) &&
+            One(4,1,128,3) && One(4,1,12,2) && One(4,1,6,16,2) && One(5,1,2,8))
+        {
+            bool known = ports.Any(GlwControl) && ports.All(p => string.IsNullOrWhiteSpace(p.Product) || GlwName(p));
+            return new(id,known ? "MCHOSE G87 V2" : "",DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
+        }
         if (code == "25A7:FA70" && ports.Length == 9 && One(0,1,6,9,2) && One(1,1,2,8) &&
             One(1,0xff01,0,8) && One(1,0xff02,2,0,0,8) && One(1,12,1,3) && One(1,1,128,2) &&
             ports.Count(p => p.Interface(1) && p.Is(1,6) && p.Input == 8 && p.Output == 0 && p.Feature == 0) == 3 &&
@@ -457,10 +466,14 @@ static partial class UsbProfiles
                 {
                     "YUNZII B98 PRO 2.4G" when layout => "YUNZII B98 PRO",
                     "ERA75 2.4G WIRELESS" when layout => "ERA75",
+                    "LANGTU T87-2.4G" when layout => "Langtu T87",
+                    "GS3101T-PRO 2.4G" when layout => "GS3101T-PRO",
                     "MINI 68 HE PRO DONGLE" => "MINI 68 HE PRO",
                     "SMART875" => "SMART875",
                     _ => profile.Model
                 }};
+                if (profile.Model == "GS3101T-PRO" && port.Duplex(33))
+                    profile = profile with { Protocol = BatteryProtocol.HfdKeyboard };
             }
         }
         if (code == "3554:FA09" && ports.Any(p => InputIdentity.IsF99(p.Product)))

@@ -147,6 +147,8 @@ static partial class UsbQueries
 
             case BatteryProtocol.DragonflyStatus:
                 return await DragonflyBattery(d,exchange);
+            case BatteryProtocol.GlwKeyboard:
+                return await GlwBattery(d,exchange);
             case BatteryProtocol.HfdKeyboard:
                 return await KeyboardStatus(d,exchange);
             case BatteryProtocol.Sonix:

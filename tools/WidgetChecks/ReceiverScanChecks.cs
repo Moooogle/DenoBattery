@@ -7,6 +7,7 @@ static partial class UsbChecks
         // These fixtures retain the collection sizes, not the user's instance
         // paths. Model names and success replies below are independent controls.
         const string green = "2B89:0043", vgn = "391D:1A37", compx = "25A7:FA70",
+            glw = "3837:3033", mouse65 = "1D57:FA65", internalKb = "0B05:19B6",
             aula = "1A2C:7FFF", keyboard = "0C45:FEFE", hsMouse = "1EA7:0064";
         string Parent(string code) => @"USB\VID_" + code.Replace(":","&PID_") + @"\fixture";
         string Row(string code) => "usb:" + Parent(code);
@@ -21,14 +22,30 @@ static partial class UsbChecks
                     var name = code switch
                     {
                         green => "UGREEN Receiver", vgn => "Dragonfly F1 V2 Pro+",
+                        glw => "MCHOSE G87 V2 2.4G",
                         compx => "2.4G Wireless Receiver", aula => "2.4G Wireless Device", _ => ""
                     };
                     string path = @"HID#VID_" + code.Replace(":","&PID_") + $"&MI_{mi:X2}&Col{++index:X2}#fixture";
                     var entry = (code,Parent(code),new HidPort(path,page,usage,input,output,feature,name));
-                    (code is keyboard or hsMouse ? inventory.Ports : inventory.Shared).Add(entry);
+                    (code is keyboard or hsMouse or mouse65 ? inventory.Ports : inventory.Shared).Add(entry);
                 }
                 switch (code)
                 {
+                    case glw:
+                        Add(0,1,6,9,2); Add(1,1,0,65,65); Add(2,0xff31,0x74,65,65);
+                        Add(3,0xff70,0x71,65,65); Add(4,12,1,3); Add(4,1,128,3);
+                        Add(4,1,12,2); Add(4,1,6,16,2); Add(5,1,2,8);
+                        break;
+                    case mouse65:
+                        Add(0,1,6,9); Add(1,1,2,8); Add(2,1,128,2); Add(2,12,1,3);
+                        Add(2,10,0,5); Add(2,0xff00,1,64,64); Add(3,1,6,15);
+                        break;
+                    case internalKb:
+                        Add(0,1,6,61,2); Add(0,0xff89,16,0,0,17); Add(0,1,2,5);
+                        Add(1,0x59,1,0,0,51); Add(0,1,128,2); Add(0,0xff31,0x76,6,0,64);
+                        Add(0,0xff82,0xcf,17,61,61); Add(0,0xff31,0x79,32,64,64);
+                        Add(0,12,1,3); Add(0,1,12,2,2);
+                        break;
                     case hsMouse:
                         Add(1,0xffb5,1,8,8); Add(1,1,2,7);
                         break;
@@ -61,6 +78,13 @@ static partial class UsbChecks
         }
         var calls = new List<BatteryProtocol>();
         var trace = new List<string>();
+        var baseRead=Packet(65,0,0x55,4,0,56,56);
+        var baseReply=Packet(65,0,0xaa,4,0,0,56,0,0,0,1,0,0,3,2,1);
+        var profileRead=Packet(65,0,0x55,5,0,248,56,192);
+        var profileReply=Packet(65,0,0xaa,5,0,0,56,192,0,0,1);
+        profileReply[41]=0x80|37;
+        var tailRead=Packet(65,0,0x55,5,0,0,8,248);
+        var tailReply=Packet(65,0,0xaa,5,0,0,8,248);
         BatteryDevice[] Scan(DeviceReader.ReceiverInventory scan,int? standard=null,int? os=null,bool deferred=false,
             Func<string,int?>? osReading=null,Func<HidPort,string,Guid,DeviceReader.HidBattery?>? child=null)
         {
@@ -78,6 +102,10 @@ static partial class UsbChecks
                 var probe = new ProbeObservation();
                 var values = Session(target,q => target.Profile.Protocol switch
                 {
+                    BatteryProtocol.Fa65 when q==null => [Packet(5,3,0x10,0x40,1,63)],
+                    BatteryProtocol.GlwKeyboard when q!.SequenceEqual(baseRead) => [baseReply],
+                    BatteryProtocol.GlwKeyboard when q!.SequenceEqual(profileRead) => [profileReply],
+                    BatteryProtocol.GlwKeyboard when q!.SequenceEqual(tailRead) => [tailReply],
                     BatteryProtocol.Hs6209 when q!.SequenceEqual(Packet(8,0xb5,1)) => [Packet(8,0xb5,1,1,88)],
                     BatteryProtocol.DragonflyStatus when q![1]==0xfd => [Packet(21,8,0xfd,0,1,2,3,4,5,6,0,1,0,14,0xd6)],
                     BatteryProtocol.DragonflyStatus when q![1]==2 => [Packet(21,8,2,0,0,4,0,1,69,0,0xab)],
@@ -95,6 +123,56 @@ static partial class UsbChecks
             return WidgetState.From(scan.Devices.ToArray(),[]).Rows;
         }
 
+        var mixed = Make(glw,mouse65);
+        var internalPorts = Make(internalKb).Shared.Select(x=>x.Port).ToArray();
+        var layout = mixed.Shared.Select(x=>x.Port).ToArray();
+        var named = UsbProfiles.SharedInput(glw,Row(glw),layout)!;
+        var glwTarget = UsbProfiles.GlwTarget(named,layout)!;
+        var panel = Scan(mixed);
+        check(internalPorts.Length+layout.Length+mixed.Ports.Count==26 && UsbProfiles.Match(internalKb,internalPorts)==null &&
+            UsbProfiles.SharedInput(internalKb,Row(internalKb),internalPorts)==null &&
+            panel[0].Percent==63 && panel[1].Percent==37 && panel[1].Id==Row(glw) &&
+            panel[1].Name=="MCHOSE G87 V2" && glwTarget.Port.Interface(1) && glwTarget.Port.Is(1,0) &&
+            FeedbackReport.Build(mixed.Devices.ToArray(),trace.ToArray()).Contains("model=MCHOSE G87 V2"),
+            "G87 V2 九集合与 FA65 七集合并存，模拟查询选活动槽并保留鼠标读数，排除另一组十集合");
+        foreach (var product in new[]{"","MCHOSE K87S 2.4G","MCHOSE G87 V2 2.4G-extra"})
+        {
+            var unknown=Make(glw);
+            for (int i=0;i<unknown.Shared.Count;i++)
+                unknown.Shared[i]=(glw,Parent(glw),unknown.Shared[i].Port with {Product=product});
+            var receiver=Scan(unknown)[1];
+            check(receiver.Id==Row(glw) && receiver.ShowReceiver && receiver.Name=="" &&
+                !receiver.HasReading && calls.Count==0,"3837:3033 无精确型号时只显示键盘接收器，不发查询");
+        }
+        var conflicting=layout.ToArray();
+        conflicting[2]=conflicting[2] with {Product="other"};
+        check(UsbProfiles.GlwTarget(named,conflicting)==null && UsbProfiles.GlwTarget(named,layout[1..])==null &&
+            UsbProfiles.GlwTarget(named,[..layout,layout[1]])==null &&
+            UsbProfiles.GlwTarget(named,[layout[0],layout[1] with {Output=64},..layout[2..]])==null,
+            "G87 V2 不接受型号冲突、缺失、重复和错误报告长度");
+        var cap65 = new DeviceReader.BatteryCaps { Bits=8, Count=64 };
+        check(DeviceReader.GlwField(cap65) && DeviceReader.GlwField(cap65 with {Count=1}) &&
+            !DeviceReader.GlwField(cap65 with {Report=1}) && !DeviceReader.GlwField(cap65 with {Count=63}),
+            "GLW 单个无编号值字段兼容固定用途，拒绝错误报告号和截短数组");
+        byte[] Alter(byte[] bytes,int position,byte value)
+        {
+            byte[] copy=bytes.ToArray(); copy[position]=value; return copy;
+        }
+        check(Replay(glwTarget,(baseRead,baseReply),(profileRead,Alter(profileReply,41,0)),(tailRead,tailReply))==0 &&
+            Replay(glwTarget,(baseRead,baseReply),(profileRead,Alter(profileReply,41,101)),(tailRead,tailReply))==null &&
+            Replay(glwTarget,(baseRead,baseReply),(profileRead,profileReply),(tailRead,null))==null &&
+            Replay(glwTarget,(baseRead,baseReply),(profileRead,profileReply),(tailRead,profileReply))==null,
+            "GLW 模拟保留真实零，拒绝越界和不完整的状态页");
+        check(Replay(glwTarget,(baseRead,baseRead))==null && Replay(glwTarget,(baseRead,baseReply[..64]))==null &&
+            Replay(glwTarget,(baseRead,Alter(baseReply,9,4)))==null && Replay(glwTarget,(baseRead,Alter(baseReply,11,3)))==null &&
+            Replay(glwTarget,(baseRead,baseReply),(profileRead,Alter(profileReply,6,0)))==null &&
+            Replay(glwTarget,(baseRead,baseReply),(profileRead,Alter(profileReply,2,4)))==null,
+            "GLW 拒绝回显、短帧、错误槽号、冲突映射、错页及错命令");
+        var fixedReport=Make(compx);
+        for (int i=0;i<fixedReport.Shared.Count;i++)
+            fixedReport.Shared[i]=(compx,Parent(compx),fixedReport.Shared[i].Port with {Product="K600S"});
+        check(Scan(fixedReport)[1] is {ShowReceiver:true,Percent:null} && calls.Count==0,
+            "K600S 的 8 字节固定 Feature 不当电量，不发送 17 字节请求");
         foreach (var code in new[]{aula,compx,keyboard,green})
         {
             var sample = Make(code);

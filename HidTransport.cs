@@ -11,7 +11,7 @@ static partial class DeviceReader
     static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string,long> SlowPolls = new(StringComparer.OrdinalIgnoreCase);
     static bool DeferCooldown(UsbTarget target) => target.Profile.Protocol is
-        BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard or BatteryProtocol.DragonflyStatus;
+        BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard;
 
     internal static void RecordRequest(UsbTarget target, long now)
     {
@@ -24,7 +24,7 @@ static partial class DeviceReader
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
             target.Profile.Protocol == BatteryProtocol.Lingbao ? 60_000 :
             target.Code is "3554:FA09" or "2B89:0043" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
-                or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 or BatteryProtocol.DragonflyStatus ||
+                or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard ||
             target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
@@ -98,7 +98,7 @@ static partial class DeviceReader
         int deadline = target.Passive ? 6000 : shared || target is OmniTarget ||
             target.Profile.Protocol == BatteryProtocol.Hs6209 ? 4200 :
             target.Code == "3554:FA09" ? 3100 :
-            target.Profile.Protocol == BatteryProtocol.DragonflyStatus ? 2400 :
+            target.Profile.Protocol is BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard ? 2400 :
             target.Profile.Protocol is BatteryProtocol.Evision or BatteryProtocol.Centurion or BatteryProtocol.Bragi ? 2800 : 1800;
         var done = await Task.WhenAny(work, Task.Delay(deadline));
         // A synchronous driver may still be running. Never reference its mutable
@@ -155,14 +155,15 @@ static partial class DeviceReader
     {
         var port = target.Port;
         bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
+        bool glw = target.Profile.Protocol == BatteryProtocol.GlwKeyboard;
         byte report = target.Profile.Protocol switch
         {
             BatteryProtocol.InphicSle => 6, BatteryProtocol.BetopKp70C => 2, BatteryProtocol.ByPush => 19,
             BatteryProtocol.Hs6209 when target.Code == "2B89:0043" => 0xb5,
             _ => 0
         };
-        if (report == 0 && !dragonfly && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
-            (target.Profile.Model == "AJAZZ AK820MAX" || port.Output == 65))) return true;
+        if (report == 0 && !dragonfly && !glw && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
+            (target.Profile.Model is "AJAZZ AK820MAX" or "GS3101T-PRO" || port.Output == 65))) return true;
         if (!HidD_GetPreparsedData(handle,out var data)) return false;
         try
         {
@@ -170,7 +171,8 @@ static partial class DeviceReader
             {
                 ushort count = 1;
                 return HidP_GetValueCaps(type,out var field,ref count,data) == HidSuccess &&
-                    count == 1 && (dragonfly ? DragonflyField(field,port.Output) : ByteReport(field,0,port.Output));
+                    count == 1 && (dragonfly ? DragonflyField(field,port.Output) :
+                        glw ? GlwField(field) : ByteReport(field,0,port.Output));
             }
             if (HidP_GetCaps(data,out var caps) != HidSuccess || caps.UsagePage != port.Page || caps.Usage != port.Usage ||
                 caps.InputLength != port.Input || caps.OutputLength != port.Output || caps.FeatureLength != 0) return false;
