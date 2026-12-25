@@ -44,7 +44,7 @@ sealed class FeedbackReport
         "输入 / Input (?:" + Code + "|ACPI)  " + Function + "(?:, " + Function + "){0,2} -> " +
         "(?:(?:Mouse|Keyboard) / (?:Wired|Usb|BuiltIn|Dongle)|另查协议 / protocol|跳过 / skipped)|" +
         Code + "  (?:" + Code + "  [0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(?:  MI_[A-F0-9]{2})?(?:  无电量协议 / no battery profile)?|无法读取接口信息 / unavailable|" +
-        "接口不匹配或不唯一 / skipped|(?:G2Ble|WindowsBattery|WindowsHid|" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
+        "接口不匹配或不唯一 / skipped|(?:G2Ble|WindowsBattery|WindowsHid|WindowsUsbFunction|" + string.Join("|", Enum.GetNames(typeof(BatteryProtocol))) +
         ")  (?:读取中 / pending|无有效读数 / no valid reply|" + Reading + "(?:, " + Reading + "){0,5})(?:" + Evidence + @")?))\z");
 
     private static string WindowsVersion()

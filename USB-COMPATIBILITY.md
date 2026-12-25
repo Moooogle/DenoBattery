@@ -17,6 +17,10 @@
 
 ## 接收器的备用电量来源
 
+- 针对下列四类接收器，补查 Windows 为[复合设备每个 USB 功能创建的独立节点](https://learn.microsoft.com/windows-hardware/drivers/hid/plug-and-play-support)。它位于 HID 集合和物理接收器之间。只有接口号、硬件编号、父节点和设备容器都匹配时才读 BatteryLife。若只有这一层提供有效值，诊断标记为 `WindowsUsbFunction`。与 HID 读数冲突时不显示百分比。
+- 若 `25A7:FA70` 九集合键盘的 FF02 和 FF01 分别声明了标准电量字段，且前者读取失败，则补读同一接收器的唯一标准输入电量快照。成功读到 0%、忙碌或限频时不执行补读。测试使用模拟的系统属性和标准字段，不能据此断定实际固件声明了电量，也不把专用报告 06 的固定字节当成电量。
+- [高斯 GS3101T-PRO 的后续说明](https://github.com/wushuai0802/myfinder-device-battery/issues/4028)包含 AI 分析，缺少可核对的电量原始回复。原厂驱动的灯效同步路径会读取附加字段，但该型号配置没有启用灯效同步，因此不发送该路径的命令。
+
 - 当 USB 父设备和设备容器没有有效电量时，对以下四类已匹配的接收器检查同一物理设备的 [HID 接口属性](https://learn.microsoft.com/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_get_device_interface_propertyw)和子设备节点上的 [BatteryLife](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterylife)。只读 Windows 已提供的属性，不打开输入流，不发新命令。仅接受设备类别匹配、容器唯一、读取前后身份一致、各有效来源不冲突的 0–100 单字节值。反馈中用 `WindowsHid` 区别于父设备和容器的 `WindowsBattery`。此路径用合成属性和接口组合验证，具体固件是否上报仍需实测。
 - [狼蛛同编号接收器的实测记录](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/research/receiver-followup-2026-12-14.md)未验证 AA 55 查询，不向 S98 发送该指令。[同名通用接收器的实测及后续更正](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3993)也表明不能把 0C45:FEFE 和通用名称当作具体型号。绿联 2B89:0043 的集合或父设备有明确键盘身份时，跳过鼠标识别和专用查询。
 

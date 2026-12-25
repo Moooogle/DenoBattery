@@ -7,7 +7,8 @@ namespace DenoBattery;
 static partial class DeviceReader
 {
     internal sealed record ReceiverSource(string Parent, string Id, DeviceKind Kind, HidPort[]? Ports = null);
-    internal readonly record struct HidBattery(string Parent,Guid ContainerId,int? Node,int? Interface);
+    internal readonly record struct HidBattery(string Parent,Guid ContainerId,int? Node,int? Interface,
+        int? Function = null);
     static readonly PropertyKey UsbBatteryLife = new(new("49cd1f76-5626-4b17-a4e8-18b4aa1a2213"),10);
 
     static Guid ReceiverContainer(string parent)
@@ -47,6 +48,33 @@ static partial class DeviceReader
 #endif
     }
 
+    // USBCCGP creates a distinct devnode between the HID collection and the
+    // physical device. Match the hardware segment, never an instance suffix.
+    internal static bool MatchesUsbFunction(string path,string function)
+    {
+        string tag = InterfaceTag(path);
+        if (tag.Length == 0 || UsbProfiles.HardwareId(path) is not string code) return false;
+        string prefix = @"USB\VID_" + code.Replace(":","&PID_") + "&" + tag.Trim() + @"\";
+        return function.Length > prefix.Length && function.StartsWith(prefix,StringComparison.OrdinalIgnoreCase);
+    }
+
+    static int? UsbFunctionBattery(string path,uint child,string parent,Guid container)
+    {
+        if (CM_Get_Parent(out uint function,child,0) != 0 ||
+            !CM_Get_Device_IDW(function,out var instance) || !MatchesUsbFunction(path,instance) ||
+            CM_Get_Parent(out uint physical,function,0) != 0 ||
+            !CM_Get_Device_IDW(physical,out var owner) || !parent.Equals(owner,StringComparison.OrdinalIgnoreCase) ||
+            !IsConnected(function) || Container(function) != container) return null;
+        var data = new byte[1];
+        if (!ReadProperty(function,UsbBatteryLife,3,data,out var size) || size != 1 || data[0] > 100) return null;
+        if (!IsConnected(function) || Container(function) != container ||
+            CM_Get_Parent(out uint current,child,0) != 0 || current != function ||
+            CM_Get_Parent(out uint root,function,0) != 0 || root != physical ||
+            !CM_Get_Device_IDW(function,out var after) || !instance.Equals(after,StringComparison.OrdinalIgnoreCase))
+            return null;
+        return data[0];
+    }
+
     // These are Windows PnP properties only. Never open a stream or request
     // an input report from a keyboard or a mouse.
     static HidBattery? ReadHidBattery(HidPort port)
@@ -60,16 +88,18 @@ static partial class DeviceReader
         int? onInterface = CM_Get_Device_Interface_PropertyW(port.Path,ref key,out uint type,bytes,ref size,0) == 0 &&
             type == 3 && size == 1 ? bytes[0] : null;
         int? onNode = ReadProperty(node,key,3,bytes,out size) && size == 1 ? bytes[0] : null;
-        if (onInterface == null && onNode == null) return null;
+        int? onFunction = UsbFunctionBattery(port.Path,node,parent,container);
+        if (onInterface == null && onNode == null && onFunction == null) return null;
         if (!IsConnected(node) || Container(node) != container ||
             !parent.Equals(UsbParent(port.Path,out uint current),StringComparison.OrdinalIgnoreCase) || current != node)
             return null;
-        return new(parent,container,onNode,onInterface);
+        return new(parent,container,onNode,onInterface,onFunction);
     }
 
-    static (int? Level,ProbeIssue Issue) HidLevel(ReceiverSource source,Guid id,Func<HidPort,HidBattery?> read)
+    static (int? Level,ProbeIssue Issue,bool FunctionOnly) HidLevel(ReceiverSource source,Guid id,Func<HidPort,HidBattery?> read)
     {
         int? value = null;
+        bool functionOnly = true;
         string? code = UsbProfiles.HardwareId(source.Parent);
         foreach (var port in source.Ports ?? [])
         {
@@ -87,19 +117,21 @@ static partial class DeviceReader
             try { result = read(port); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                return (null,ProbeEvidence.Failure(ex));
+                return (null,ProbeEvidence.Failure(ex),false);
             }
             if (result is not { } sample) continue;
             if (sample.ContainerId != id || !source.Parent.Equals(sample.Parent,StringComparison.OrdinalIgnoreCase))
-                return (null,ProbeIssue.Changed);
-            foreach (var n in new[]{sample.Node,sample.Interface})
+                return (null,ProbeIssue.Changed,false);
+            if (sample.Node is >= 0 and <= 100 || sample.Interface is >= 0 and <= 100)
+                functionOnly = false;
+            foreach (var n in new[]{sample.Node,sample.Interface,sample.Function})
             {
                 if (n is not (>= 0 and <= 100)) continue;
-                if (value.HasValue && value != n) return (null,ProbeIssue.Ambiguous);
+                if (value.HasValue && value != n) return (null,ProbeIssue.Ambiguous,false);
                 value = n;
             }
         }
-        return (value,value.HasValue ? ProbeIssue.None : ProbeIssue.NoValue);
+        return (value,value.HasValue ? ProbeIssue.None : ProbeIssue.NoValue,functionOnly);
     }
 
     // Match the current physical parent, not the VID/PID, brand or row order.
@@ -144,11 +176,12 @@ static partial class DeviceReader
             {
                 Miss(source,issue);
                 if (readHid == null || source.Ports == null) continue;
-                var (child,reason) = HidLevel(source,id,readHid);
+                var (child,reason,functionOnly) = HidLevel(source,id,readHid);
                 if (container(source.Parent) != id) { Miss(source,ProbeIssue.Changed); continue; }
                 if (child.HasValue)
                 {
-                    diagnostic($"{code}  WindowsHid  {source.Kind} {child}%");
+                    string origin = functionOnly ? "WindowsUsbFunction" : "WindowsHid";
+                    diagnostic($"{code}  {origin}  {source.Kind} {child}%");
                     devices[index] = devices[index] with {Percent=child,ShowReceiver=false};
                 }
                 else diagnostic($"{code}  WindowsHid  无有效读数 / no valid reply  {new ProbeEvidence(Issue:reason).Summary}");

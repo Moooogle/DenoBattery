@@ -189,9 +189,23 @@ static partial class DeviceReader
         // A descriptor can advertise a battery value that never answers.
         // Keep the validated vendor path as a fallback on that same parent.
         foreach (var group in standard.Where(x => x.Code != "0C45:FEFE").GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
-            if (candidates.TryGetValue("usb:" + group.Key, out var input) &&
-                StandardTarget(group.First().Code,input,group.Select(x => (x.Port,x.Type))) is { } target)
-                targets.Add(target);
+        {
+            if (!candidates.TryGetValue("usb:" + group.Key,out var input)) continue;
+            var fields = group.Select(x => (x.Port,x.Type)).ToArray();
+            string code = group.First().Code;
+            if (StandardTarget(code,input,fields) is not { } target) continue;
+            targets.Add(target);
+            // A separate input snapshot can remain readable when the Feature
+            // request fails. Only use a field declared as battery by Windows,
+            // never the fixed vendor status bytes of report 06.
+            if (code == "25A7:FA70" && !target.StandardInput &&
+                input is {Kind:DeviceKind.Keyboard,Connection:Connection.Receiver} &&
+                windowsSources.FirstOrDefault(s => s.Id == input.Id)?.Ports is { } layout &&
+                layout.Any(p => p.Is(0xff02,2) && p.Path == target.Port.Path) &&
+                StandardTarget(code,input,fields.Where(x => x.Type == InputReport)) is { } snapshot &&
+                layout.Any(p => p.Is(0xff01,0) && p.Path == snapshot.Port.Path))
+                fallbacks[target] = snapshot;
+        }
         foreach (var group in sharedPorts.Where(x => x.Code is "2B89:0043" or "391D:1A37" or "3837:3033")
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
         {

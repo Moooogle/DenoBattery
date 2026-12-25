@@ -86,7 +86,8 @@ static partial class UsbChecks
         var tailRead=Packet(65,0,0x55,5,0,0,8,248);
         var tailReply=Packet(65,0,0xaa,5,0,0,8,248);
         BatteryDevice[] Scan(DeviceReader.ReceiverInventory scan,int? standard=null,int? os=null,bool deferred=false,
-            Func<string,int?>? osReading=null,Func<HidPort,string,Guid,DeviceReader.HidBattery?>? child=null)
+            Func<string,int?>? osReading=null,Func<HidPort,string,Guid,DeviceReader.HidBattery?>? child=null,
+            int? snapshotLevel=null)
         {
             calls.Clear(); trace.Clear();
             var ids = new Dictionary<string,Guid>();
@@ -95,10 +96,13 @@ static partial class UsbChecks
             {
                 calls.Add(target.Profile.Protocol);
                 if (target.Profile.Protocol == BatteryProtocol.StandardHid)
-                    return Task.FromResult(new DeviceReader.PollResult(standard.HasValue ?
-                        [new(target.InputId!,"",target.Profile.Kind,standard)] : [],deferred,
-                        deferred ? new(Issue:ProbeIssue.Cooldown) : standard.HasValue ?
+                {
+                    var value = target.StandardInput ? snapshotLevel ?? standard : standard;
+                    return Task.FromResult(new DeviceReader.PollResult(value.HasValue ?
+                        [new(target.InputId!,"",target.Profile.Kind,value)] : [],deferred,
+                        deferred ? new(Issue:ProbeIssue.Cooldown) : value.HasValue ?
                             new(ProbeReply.Matched,(ushort)target.Port.Input) : new(Issue:ProbeIssue.ReadFailed)));
+                }
                 var probe = new ProbeObservation();
                 var values = Session(target,q => target.Profile.Protocol switch
                 {
@@ -173,6 +177,14 @@ static partial class UsbChecks
             fixedReport.Shared[i]=(compx,Parent(compx),fixedReport.Shared[i].Port with {Product="K600S"});
         check(Scan(fixedReport)[1] is {ShowReceiver:true,Percent:null} && calls.Count==0,
             "K600S 的 8 字节固定 Feature 不当电量，不发送 17 字节请求");
+        const string miPath = @"\\?\hid#vid_1a2c&pid_7fff&mi_02&col01#fixture";
+        check(DeviceReader.MatchesUsbFunction(miPath,@"USB\VID_1A2C&PID_7FFF&MI_02\fixture") &&
+            !DeviceReader.MatchesUsbFunction(miPath,@"USB\VID_1A2C&PID_7FFF&MI_01\fixture") &&
+            !DeviceReader.MatchesUsbFunction(miPath,@"USB\VID_1A2C&PID_7FFE&MI_02\fixture") &&
+            !DeviceReader.MatchesUsbFunction(miPath,@"USB\VID_1A2C&PID_7FFF\fixture&MI_02") &&
+            !DeviceReader.MatchesUsbFunction(miPath,@"USB\VID_1A2C&PID_7FFF&MI_020\fixture") &&
+            !DeviceReader.MatchesUsbFunction(@"hid#vid_1a2c&pid_7fff#fixture&mi_02",@"USB\VID_1A2C&PID_7FFF&MI_02\fixture"),
+            "USB 功能节点须匹配硬件编号和完整 MI 字段，不从实例后缀取编号");
         foreach (var code in new[]{aula,compx,keyboard,green})
         {
             var sample = Make(code);
@@ -193,7 +205,29 @@ static partial class UsbChecks
             check(rows[index].Percent==level && !rows[index].ShowReceiver && report.Contains("WindowsHid  ") &&
                 !report.Contains("fixture") && (code==keyboard ? calls is [BatteryProtocol.Sonix] : calls.Count==0),
                 code+" 的模拟 Windows 子设备或接口电量可独立补读，保留 0%，不查模拟键鼠和灯效页");
+            var onlyFunction = new DeviceReader.ReceiverInventory([InputIdentity.BuiltIn]);
+            onlyFunction.Ports.AddRange(sample.Ports);
+            onlyFunction.Shared.AddRange(sample.Shared);
+            var functionRows=Scan(onlyFunction,child:(port,parent,id) => {
+                if (port.Page==1) return null;
+                if (!DeviceReader.MatchesUsbFunction(port.Path,parent.Replace(@"\fixture","&"+DeviceReader.InterfaceTag(port.Path).Trim()+@"\fixture")))
+                    throw new Exception("invalid USB function");
+                return new(parent,id,255,null,level);
+            });
+            var functionReport=FeedbackReport.Build(onlyFunction.Devices.ToArray(),trace.ToArray());
+            check(functionRows[index].Percent==level && !functionRows[index].ShowReceiver &&
+                functionReport.Contains("WindowsUsbFunction  ") && !functionReport.Contains("fixture") &&
+                (code==keyboard ? calls is [BatteryProtocol.Sonix] : calls.Count==0),
+                code+" 仅复合 USB 功能节点提供电量时补读，不发额外命令，诊断只标注来源");
         }
+        check(Scan(Make(aula),child:(_,parent,id)=>new(parent,id,null,23,65))[1].ShowReceiver &&
+            trace.Any(l=>l.Contains("Ambiguous")) &&
+            Scan(Make(compx),child:(_,parent,id)=>new(parent,id,0,null,0))[1].Percent==0 &&
+            !trace.Any(l=>l.Contains("WindowsUsbFunction")) &&
+            Scan(Make(aula),child:(_,parent,id)=>new(parent,id,null,null,101))[1].ShowReceiver &&
+            Scan(Make(aula),child:(_,parent,id)=>new(parent+"x",id,null,null,44))[1].ShowReceiver &&
+            Scan(Make(aula),child:(_,parent,id)=>new(parent,Guid.NewGuid(),null,null,44))[1].ShowReceiver,
+            "功能节点和 HID 读数冲突、热拔插换父级、容器变化、未知值时不串电量，一致零值仍显示");
         check(Scan(Make(aula),os:0,child:(_,_,_)=>throw new Exception("unnecessary"))[1].Percent==0 &&
             Scan(Make(green),child:(_,_,_)=>throw new Exception("unnecessary"))[0].Percent==88,
             "父设备真实零值和已验证厂商读数优先，不追加子设备属性查询");
@@ -203,6 +237,24 @@ static partial class UsbChecks
             Scan(Make(aula),child:(_,p,_)=>new(p,Guid.NewGuid(),82,82))[1].ShowReceiver &&
             Scan(Make(aula),child:(_,p,id)=>new(p,id,101,255))[1].ShowReceiver,
             "子设备和接口电量冲突、父设备变化、容器不符或越界时不显示百分比");
+        DeviceReader.ReceiverInventory TwoFields(bool duplicate=false)
+        {
+            var scan = Make(compx);
+            var feature = scan.Shared.Single(t=>t.Port.Page==0xff02);
+            var input = scan.Shared.Single(t=>t.Port.Page==0xff01);
+            // The descriptor scan has no product string on Standard entries.
+            scan.Standard.Add((compx,feature.Parent,feature.Port with {Product=""},DeviceReader.FeatureReport));
+            scan.Standard.Add((compx,input.Parent,input.Port with {Product=""},DeviceReader.InputReport));
+            if (duplicate) scan.Standard.Add(scan.Standard.Last());
+            return scan;
+        }
+        check(Scan(TwoFields(),snapshotLevel:68)[1].Percent==68 &&
+            calls is [BatteryProtocol.StandardHid,BatteryProtocol.StandardHid] &&
+            Scan(TwoFields(),standard:0,snapshotLevel:68)[1].Percent==0 && calls is [BatteryProtocol.StandardHid] &&
+            Scan(TwoFields(),deferred:true,snapshotLevel:68)[1].ShowReceiver && calls is [BatteryProtocol.StandardHid] &&
+            Scan(TwoFields(true),snapshotLevel:68)[1].ShowReceiver && calls is [BatteryProtocol.StandardHid] &&
+            Scan(TwoFields(),os:31)[1].Percent==31 && calls is [BatteryProtocol.StandardHid,BatteryProtocol.StandardHid],
+            "FA70 仅在标准 Feature 失败时补查唯一标准输入电量，保留零值，跳过忙碌和歧义，双失败仍查 Windows");
         var silent = Make(aula);
         var namedKeyboard = new BatteryDevice(Row(green),"UGREEN Keyboard",DeviceKind.Keyboard,null,Connection.Usb);
         var composite = new DeviceReader.ReceiverInventory([namedKeyboard]);
