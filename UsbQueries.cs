@@ -16,11 +16,14 @@ static partial class UsbQueries
     static int Sum(byte[] frame, int count) => frame.Take(count).Sum(b => (int)b) & 255;
     static bool Sum55(byte[] b) => b.Length == 17 && Sum(b, 17) == 0x55;
     static bool Starts(byte[] b, params byte[] prefix) => b.AsSpan().StartsWith(prefix);
-    static Task<byte[]?> SonixStatus(Exchange send)
+    static Task<byte[]?> SonixStatus(Exchange send,bool acceptEmpty=false)
     {
         var ask = Frame(33,0,0x20,1);
         ask[32] = 0x21;
-        return send(ask,b => b.Length == 33 && Starts(b,0,0x20,1,0) && b[4] <= 100 &&
+        // A placeholder can precede the actual level in the same read window.
+        // Only AJAZZ uses the presence of an empty reply to select another page.
+        return send(ask,b => b.Length == 33 && Starts(b,0,0x20,1,0) &&
+            (acceptEmpty || b[4] != 0) && b[4] <= 100 &&
             Sum(b,32) == b[32] && !b.SequenceEqual(ask),600);
     }
     // Windows prepends report ID 0. The checksum excludes status and transaction ID.
@@ -151,6 +154,18 @@ static partial class UsbQueries
                 return await GlwBattery(d,exchange);
             case BatteryProtocol.HfdKeyboard:
                 return await KeyboardStatus(d,exchange);
+            case BatteryProtocol.SonixRadio:
+                if (d.Code != "0C45:FEFE" || !d.Port.SonixRadio) return null;
+                var level = await SonixStatus(exchange);
+                if (level == null) return null;
+                // Check the paired keyboard, not just the receiver, on every
+                // sample. No other request follows an unknown identity.
+                var identify = Frame(33,0,2);
+                identify[32] = 2;
+                var identity = await exchange(identify,b => b.Length == 33 && Starts(b,0,2,0,0) &&
+                    b[8] == 0x45 && b[9] == 0x0c && b[10] == 6 && b[11] == 0x80 &&
+                    Sum(b,32) == b[32],600);
+                return identity == null ? null : level[4];
             case BatteryProtocol.Sonix:
                 r = await SonixStatus(exchange);
                 return r != null && r[4] > 0 ? r[4] : null;

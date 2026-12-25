@@ -17,6 +17,10 @@
 
 ## 接收器的备用电量来源
 
+- [新盟 M75 的公开实机记录](https://github.com/youmikk/X-Battery/commit/9595038491ac7e8f4cb16e26ebf97b2b2359edf1)给出了完整的 99% 状态帧。仅对 0C45:FEFE、版本 0138、产品名 2.4G Dongle、单独 MI_03 的 FF60:0061 双向 33 字节无编号报告使用此路径。先校验电量，再查配对键盘身份 0C45:8006。身份不符不显示 M75 读数。身份回复用公开前缀和合成尾部回放。普通 SONiX 和共用状态页在原有超时内继续等待有效帧，避免把空页当作读取结束。
+- Windows 未给出有效 BatteryLife 时，补查同一设备的 [BatteryPlusCharging](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterypluscharging)。只对该组合属性按 0–100、101–200 和 201 以上分区，忽略未知状态。狼蛛同布局的 FF01:FF01 四字节集合和 FA70 的 FF01:0000 八字节集合只补读 Windows 设备属性，绝不把短报告本身当百分比。组合属性已做全字节范围模拟，无法据此确认特定固件会提供该属性。
+- [S98 的同编号实测](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)中旋钮有输入时两个厂商集合都无推送。[RK61 电池码](https://github.com/xndrv/rk61/blob/main/BATTERY-TEST.md)来自键盘内部无线模块，未验证通过 FA70 的 USB 报告传回电脑，不换算百分比。绿联的链路帧和 SONiX 的回显、空值、校验失败及越界只记录固定诊断分类，不保留原始内容。
+
 - 针对下列四类接收器，补查 Windows 为[复合设备每个 USB 功能创建的独立节点](https://learn.microsoft.com/windows-hardware/drivers/hid/plug-and-play-support)。它位于 HID 集合和物理接收器之间。只有接口号、硬件编号、父节点和设备容器都匹配时才读 BatteryLife。若只有这一层提供有效值，诊断标记为 `WindowsUsbFunction`。与 HID 读数冲突时不显示百分比。
 - 若 `25A7:FA70` 九集合键盘的 FF02 和 FF01 分别声明了标准电量字段，且前者读取失败，则补读同一接收器的唯一标准输入电量快照。成功读到 0%、忙碌或限频时不执行补读。测试使用模拟的系统属性和标准字段，不能据此断定实际固件声明了电量，也不把专用报告 06 的固定字节当成电量。
 - [高斯 GS3101T-PRO 的后续说明](https://github.com/wushuai0802/myfinder-device-battery/issues/4028)包含 AI 分析，缺少可核对的电量原始回复。原厂驱动的灯效同步路径会读取附加字段，但该型号配置没有启用灯效同步，因此不发送该路径的命令。

@@ -130,7 +130,14 @@ static class FeedbackChecks
         var crowded = new DeviceReader.ScanTrace();
         for (int i = 0; i < 130; i++) crowded.Add("249A:5C2F  0001:0002  65/65/65  MI_01  无电量协议 / no battery profile");
         crowded.Add(accepted);
+        const string functionLevel = "1A2C:7FFF  WindowsUsbFunction  Keyboard 42%";
+        crowded.Add(functionLevel);
         string clipped = FeedbackReport.Build([],crowded.Snapshot());
+        check(clipped.Contains(functionLevel),"密集接口下保留 USB 功能节点电量来源，不包含设备实例信息");
+        string linkOnly = "2B89:0043  Hs6209  无有效读数 / no valid reply  reply=LinkOnly bytes=8 issue=Timeout";
+        var flags = FeedbackReport.Build([], [linkOnly,linkOnly+" raw=secret",prefix+"reply=Echo bytes=33 issue=NoValue"]);
+        check(flags.Contains(linkOnly) && flags.Contains("reply=Echo") && !flags.Contains("secret") &&
+            flags.Split("LinkOnly").Length==2,"链路与回显诊断只接受枚举摘要，附加原始字段的整行丢弃");
         check(clipped.Length <= 6000 && clipped.Contains(accepted) && clipped.EndsWith("profile\r\n[truncated]"),
             "大量接口不能挤掉协议结果，超长预览按完整行截断");
     }

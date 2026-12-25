@@ -16,6 +16,17 @@ static partial class UsbChecks
         check(bluetooth.HasContainer(a) && !bluetooth.HasContainer(b),
             "蓝牙接口即使还没有电量行，也排除该容器作为 USB 接收器的电量来源");
         int? Level(object? value) => DeviceReader.ContainerLevel(a,a.ToString("B"),true,value);
+        int? Combined(object? value,object? life=null) =>
+            DeviceReader.ContainerLevel(a,a.ToString("B"),true,life,value);
+        check(Enumerable.Range(0,101).All(n => Combined((byte)n)==n) &&
+            Enumerable.Range(101,100).All(n => Combined((byte)n)==n-100) &&
+            Enumerable.Range(201,55).All(n => Combined((byte)n)==null),
+            "BatteryPlusCharging 全 256 字节边界回放，区分直读、充电和未知状态");
+        check(Combined((byte)178,(byte)0)==0 && Combined((byte)178,(byte)101)==78 &&
+            Combined((byte)178,(byte)255)==78 && Combined(null)==null && Combined(178)==null &&
+            Combined("178")==null && DeviceReader.ContainerLevel(a,b.ToString(),true,null,(byte)178)==null &&
+            DeviceReader.ContainerLevel(a,a.ToString(),false,null,(byte)178)==null,
+            "优先保留 BatteryLife 的零值，组合字段只补读同一在线容器的字节值");
         check(Level((byte)0)==0 && Level((byte)100)==100 && Level((byte)101)==null && Level((byte)255)==null &&
             Level("92")==null && Level(null)==null && Level(92)==null &&
             DeviceReader.ContainerLevel(a,b.ToString(),true,(byte)92)==null &&

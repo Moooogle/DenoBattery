@@ -10,6 +10,7 @@ static partial class DeviceReader
     internal readonly record struct HidBattery(string Parent,Guid ContainerId,int? Node,int? Interface,
         int? Function = null);
     static readonly PropertyKey UsbBatteryLife = new(new("49cd1f76-5626-4b17-a4e8-18b4aa1a2213"),10);
+    static readonly PropertyKey UsbBatteryPlusCharging = new(UsbBatteryLife.Format,22);
 
     static Guid ReceiverContainer(string parent)
     {
@@ -19,11 +20,24 @@ static partial class DeviceReader
         return Container(node);
     }
 
-    // Windows exposes BatteryLife as a byte, with 101 and above reserved
-    // for unknown status. A missing property must never become a zero.
-    internal static int? ContainerLevel(Guid requested,string returned,object? connected,object? level) =>
+    // Only BatteryPlusCharging encodes a charging percentage in 101..200.
+    // BatteryLife has a different sentinel, and neither property defaults to 0.
+    internal static int? WindowsLevel(object? life,object? combined) =>
+        life is byte level && level <= 100 ? level :
+        combined is byte encoded && encoded <= 200 ? encoded > 100 ? encoded - 100 : encoded : null;
+
+    internal static int? ContainerLevel(Guid requested,string returned,object? connected,object? level,object? combined=null) =>
         requested != Guid.Empty && requested != SystemContainer && Guid.TryParse(returned,out var id) &&
-        id == requested && connected is true && level is byte n && n <= 100 ? n : null;
+        id == requested && connected is true ? WindowsLevel(level,combined) : null;
+
+    static int? NodeLevel(uint node)
+    {
+        var data = new byte[1];
+        if (ReadProperty(node,UsbBatteryLife,3,data,out var size) && size == 1 && data[0] <= 100)
+            return data[0];
+        return ReadProperty(node,UsbBatteryPlusCharging,3,data,out size) && size == 1
+            ? WindowsLevel(null,data[0]) : null;
+    }
 
     static async Task<int?> ReadContainerBattery(string parent,Guid id)
     {
@@ -32,16 +46,16 @@ static partial class DeviceReader
         // physical device instead of publishing it on the container.
         if (CM_Locate_DevNodeW(out var node,parent,0) != 0 || !IsConnected(node) || Container(node) != id)
             return null;
-        var raw = new byte[1];
-        if (ReadProperty(node,UsbBatteryLife,3,raw,out uint size) && size == 1 && raw[0] <= 100)
-            return raw[0];
+        if (NodeLevel(node) is int level) return level;
         const string connected = "System.Devices.Connected", battery = "System.Devices.BatteryLife";
+        const string combined = "System.Devices.BatteryPlusCharging";
         using var deadline = new CancellationTokenSource(850);
         var result = await G2Battery.Complete(DeviceInformation.CreateFromIdAsync(
-            id.ToString("B"),new[]{connected,battery},DeviceInformationKind.DeviceContainer),deadline.Token);
-        if (result == null || !result.Properties.TryGetValue(connected,out var online) ||
-            !result.Properties.TryGetValue(battery,out var value)) return null;
-        return ContainerLevel(id,result.Id,online,value);
+            id.ToString("B"),new[]{connected,battery,combined},DeviceInformationKind.DeviceContainer),deadline.Token);
+        if (result == null || !result.Properties.TryGetValue(connected,out var online)) return null;
+        result.Properties.TryGetValue(battery,out var value);
+        result.Properties.TryGetValue(combined,out var charging);
+        return ContainerLevel(id,result.Id,online,value,charging);
 #else
         await Task.CompletedTask;
         return null;
@@ -65,14 +79,13 @@ static partial class DeviceReader
             CM_Get_Parent(out uint physical,function,0) != 0 ||
             !CM_Get_Device_IDW(physical,out var owner) || !parent.Equals(owner,StringComparison.OrdinalIgnoreCase) ||
             !IsConnected(function) || Container(function) != container) return null;
-        var data = new byte[1];
-        if (!ReadProperty(function,UsbBatteryLife,3,data,out var size) || size != 1 || data[0] > 100) return null;
+        if (NodeLevel(function) is not int level) return null;
         if (!IsConnected(function) || Container(function) != container ||
             CM_Get_Parent(out uint current,child,0) != 0 || current != function ||
             CM_Get_Parent(out uint root,function,0) != 0 || root != physical ||
             !CM_Get_Device_IDW(function,out var after) || !instance.Equals(after,StringComparison.OrdinalIgnoreCase))
             return null;
-        return data[0];
+        return level;
     }
 
     // These are Windows PnP properties only. Never open a stream or request
@@ -82,12 +95,16 @@ static partial class DeviceReader
         if (UsbParent(port.Path,out uint node) is not string parent || !IsConnected(node)) return null;
         var container = Container(node);
         if (container == Guid.Empty || container == SystemContainer) return null;
-        var key = UsbBatteryLife;
         var bytes = new byte[1];
-        uint size = 1;
-        int? onInterface = CM_Get_Device_Interface_PropertyW(port.Path,ref key,out uint type,bytes,ref size,0) == 0 &&
-            type == 3 && size == 1 ? bytes[0] : null;
-        int? onNode = ReadProperty(node,key,3,bytes,out size) && size == 1 ? bytes[0] : null;
+        byte? InterfaceValue(PropertyKey key)
+        {
+            uint size = 1;
+            return CM_Get_Device_Interface_PropertyW(port.Path,ref key,out uint type,bytes,ref size,0) == 0 &&
+                type == 3 && size == 1 ? bytes[0] : null;
+        }
+        var primary = InterfaceValue(UsbBatteryLife);
+        int? onInterface = primary is <= 100 ? primary : WindowsLevel(null,InterfaceValue(UsbBatteryPlusCharging));
+        int? onNode = NodeLevel(node);
         int? onFunction = UsbFunctionBattery(port.Path,node,parent,container);
         if (onInterface == null && onNode == null && onFunction == null) return null;
         if (!IsConnected(node) || Container(node) != container ||
@@ -107,8 +124,10 @@ static partial class DeviceReader
             // the matching primary function and its known control collection.
             bool relevant = code switch {
                 "2B89:0043" => port.Is(1,2) || port.Is(0xffb5,1),
-                "1A2C:7FFF" => port.Is(1,6) || port.Is(0xff01,1),
-                "25A7:FA70" => port.Is(1,6) || port.Is(0xff02,2),
+                "1A2C:7FFF" => port.Is(1,6) || port.Is(0xff01,1) ||
+                    port.Interface(1) && port.Is(0xff01,0xff01) && port.Input == 4 && port.Output == 0 && port.Feature == 0,
+                "25A7:FA70" => port.Is(1,6) || port.Is(0xff02,2) ||
+                    port.Interface(1) && port.Is(0xff01,0) && port.Input == 8 && port.Output == 0 && port.Feature == 0,
                 "0C45:FEFE" => port.Is(1,6) || port.Is(0xff60,0x61) && port.Interface(3),
                 _ => false
             };

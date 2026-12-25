@@ -30,7 +30,7 @@ static partial class DeviceReader
         public void Add(string line)
         {
             var list = line.Contains("  reply=") || line.Contains("  WindowsBattery  ") || line.Contains("  WindowsHid  ") ||
-                line.Contains("  G2Ble  ") ? results : details;
+                line.Contains("  WindowsUsbFunction  ") || line.Contains("  G2Ble  ") ? results : details;
             if (list.Count < 100) list.Add(line);
         }
         public string[] Snapshot() => results.Concat(details).Take(100).ToArray();
@@ -126,6 +126,8 @@ static partial class DeviceReader
             }
             string model = ProductName(inspect);
             var collection = new HidPort(path,caps.UsagePage,caps.Usage,caps.InputLength,caps.OutputLength,caps.FeatureLength,model);
+            if (code == "0C45:FEFE" && model == "2.4G Dongle" && collection.Is(0xff60,0x61) && collection.Interface(3))
+                collection = collection with { RadioRevision = SonixRevision(inspect) };
             if (code == "3554:FA09" && model == "2.4" && collection.Is(0xff02,2))
                 collection = collection with { B98Receiver = IsB98(inspect) };
             if ((code is "2717:50A8" or "2717:50A9" or "258A:010C" or "0C45:FEFE") && BatterySource(inspect,collection) is int source)
@@ -322,6 +324,13 @@ static partial class DeviceReader
     static extern bool HidD_GetAttributes(SafeFileHandle handle, ref HidAttributes attributes);
     [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)]
     static extern bool HidD_GetManufacturerString(SafeFileHandle handle, [Out] byte[] buffer, int size);
+
+    static ushort SonixRevision(SafeFileHandle handle)
+    {
+        var info = new HidAttributes {Size=Marshal.SizeOf<HidAttributes>()};
+        return HidD_GetAttributes(handle,ref info) && info.Vendor == 0x0c45 && info.Product == 0xfefe
+            ? info.Version : (ushort)0;
+    }
 
     static bool IsB98(SafeFileHandle handle)
     {

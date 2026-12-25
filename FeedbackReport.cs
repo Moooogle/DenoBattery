@@ -85,6 +85,7 @@ sealed class FeedbackReport
         ("0C45:FEFE", "ERA75") => "ERA75",
         ("0C45:FEFE", "LANGTU T87") => "Langtu T87",
         ("0C45:FEFE", "GS3101T-PRO") => "GS3101T-PRO",
+        ("0C45:FEFE", "XINMENG M75") => "XINMENG M75",
         ("3837:3033", "MCHOSE G87 V2") => "MCHOSE G87 V2",
         ("0C45:FEFE", "AJAZZ AK980 PRO") => "AJAZZ AK980 PRO",
         ("0C45:FEFE", "AJAZZ AK820MAX") => "AJAZZ AK820MAX",

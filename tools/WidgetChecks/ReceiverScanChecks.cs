@@ -255,6 +255,23 @@ static partial class UsbChecks
             Scan(TwoFields(true),snapshotLevel:68)[1].ShowReceiver && calls is [BatteryProtocol.StandardHid] &&
             Scan(TwoFields(),os:31)[1].Percent==31 && calls is [BatteryProtocol.StandardHid,BatteryProtocol.StandardHid],
             "FA70 仅在标准 Feature 失败时补查唯一标准输入电量，保留零值，跳过忙碌和歧义，双失败仍查 Windows");
+        foreach (var code in new[]{aula,compx})
+        {
+            var extra=Make(code);
+            int expected=code==aula ? 42 : 77;
+            var rows=Scan(extra,child:(port,parent,id) =>
+                port.Page==0xff01 && port.Interface(1)
+                    ? new(parent,id,null,DeviceReader.WindowsLevel(null,(byte)(100+expected))) : null);
+            check(rows[1].Percent==expected && !rows[1].ShowReceiver && calls.Count==0 &&
+                trace.Any(l=>l.Contains("WindowsHid  Keyboard "+expected+"%")),
+                code+" 在 MI_01 短报告集合仅读 Windows 属性，不打开输入流，不解析厂商按键字节");
+            check(Scan(Make(code),child:(port,parent,id) => port.Page==0xff01 && port.Interface(1)
+                ? new(parent,id,null,DeviceReader.WindowsLevel(null,(byte)201)) : new(parent,id,55,null))[1].Percent==55 &&
+                Scan(Make(code),child:(port,parent,id) => port.Page==0xff01 && port.Interface(1)
+                ? new(parent,id,null,DeviceReader.WindowsLevel(null,(byte)166)) : new(parent,id,55,null))[1].ShowReceiver &&
+                trace.Any(l=>l.Contains("Ambiguous")) && calls.Count==0,
+                code+" 组合电量的未知值不污染有效读数，短报告节点与其他节点冲突时拒绝显示");
+        }
         var silent = Make(aula);
         var namedKeyboard = new BatteryDevice(Row(green),"UGREEN Keyboard",DeviceKind.Keyboard,null,Connection.Usb);
         var composite = new DeviceReader.ReceiverInventory([namedKeyboard]);

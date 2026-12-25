@@ -10,12 +10,16 @@ enum BatteryProtocol
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
-    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard
+    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard, SonixRadio
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
 {
     internal bool B98Receiver { get; init; }
+    internal ushort RadioRevision { get; init; }
+    internal bool SonixRadio => RadioRevision == 0x0138 && Is(0xff60,0x61) && Duplex(33) &&
+        Feature == 0 && Product == "2.4G Dongle" &&
+        Path.StartsWith(@"\\?\hid#vid_0c45&pid_fefe&mi_03#",StringComparison.OrdinalIgnoreCase);
     public bool Is(int page, int usage) => Page == page && Usage == usage;
     public bool Duplex(int length) => Input == length && Output == length;
     public bool Interface(int index) => Path.IndexOf($"&mi_{index:X2}", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -36,6 +40,9 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
+        if (Profile.Protocol == BatteryProtocol.SonixRadio)
+            return new(Port.Path,level.HasValue ? "XINMENG M75" : "",DeviceKind.Keyboard,
+                level,Connection.Receiver,ShowReceiver:!level.HasValue);
         if (Profile.Protocol == BatteryProtocol.BetopKp70C)
             return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
         if (Profile.Protocol == BatteryProtocol.InphicSle)
@@ -333,6 +340,12 @@ static partial class UsbProfiles
             var controls = ports.Where(p => p.Is(0xff60,0x61) && p.Interface(3)).ToArray();
             if (controls.Length != 1 || controls[0].Feature != 0) return null;
             var command = controls[0];
+            if (command.SonixRadio)
+            {
+                if (ports.Count(p=>p.Is(0xff60,0x61))!=1 || ports.Any(p=>p.Is(0xff59,0x61) &&
+                    p.Product.Length!=0 && p.Product!=command.Product)) return null;
+                return new(code,new(BatteryProtocol.SonixRadio,"",DeviceKind.Keyboard),command);
+            }
             if (command.Product.Equals("AJAZZ AK980 PRO 2.4G", StringComparison.OrdinalIgnoreCase))
             {
                 if (!(command.Duplex(33) || command.Duplex(65)) || ports.Any(p => p.Is(0xff60,0x61) &&

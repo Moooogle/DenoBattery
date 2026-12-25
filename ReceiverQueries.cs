@@ -17,11 +17,20 @@ static partial class UsbQueries
             return await AjazzKeyboardStatus(d,send);
         var ask = Frame(33,0,0xaa,0x10,0x18);
         if (x87) ask[7] = 1;
-        bool received = false;
+        bool received = false, allowFallback = true;
         bool Status(byte[] b)
         {
             if (b.Length != 0) received = true;
-            return b.Length == 33 && Starts(b,0,0x55,0x10,0x18,0);
+            if (b.Length != 33 || !Starts(b,0,0x55,0x10,0x18,0)) return false;
+            // Keep listening through empty pages and stale identities, without
+            // retrying another command on an unexpected receiver.
+            if (x87)
+            {
+                if (b[5] == 0 && b.Skip(21).Take(5).All(x => x == 0)) return false;
+                allowFallback = false;
+                if (b[5] != 0 || !b.AsSpan(21,5).SequenceEqual(new byte[]{2,0,5,0,2})) return false;
+            }
+            return b[26] is > 0 and <= 100;
         }
         var page = await send(ask,Status,600);
         // On wake an F87ProV2 may accept the write and miss the first page.
@@ -29,14 +38,12 @@ static partial class UsbQueries
         if (page == null && !received && d.Code == "0C45:FEFE" && d.Profile.Model == "AULA F87ProV2" &&
             d.Port.Product.Equals("AULA F87ProV2D Dongle",StringComparison.OrdinalIgnoreCase))
             page = await send(ask,Status,600);
-        if (x87 && (page == null || page[5] == 0 && page.Skip(21).Take(5).All(x => x == 0)))
+        if (x87 && page == null && allowFallback)
         {
             var fallback = await SonixStatus(send);
             return fallback != null && fallback[4] != 0 ? fallback[4] : null;
         }
-        if (page == null || page[26] is 0 or > 100) return null;
-        if (x87 && (page[5] != 0 || !page.AsSpan(21,5).SequenceEqual(new byte[]{2,0,5,0,2}))) return null;
-        return page[26];
+        return page?[26];
     }
 
     static async Task<int?> AjazzKeyboardStatus(UsbTarget d, Exchange send)
@@ -45,7 +52,7 @@ static partial class UsbQueries
         int size = d.Port.Output;
         if (size == 33)
         {
-            var legacy = await SonixStatus(send);
+            var legacy = await SonixStatus(send,acceptEmpty:true);
             if (legacy != null && legacy[4] > 0) return legacy[4];
             if (!max && legacy != null) return null;
         }

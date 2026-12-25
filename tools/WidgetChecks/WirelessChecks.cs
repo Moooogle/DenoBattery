@@ -15,7 +15,7 @@ static partial class UsbChecks
             if (q != null && q.Length != (d.Feature ? d.Port.Feature : d.Port.Output))
                 throw new Exception("Bad request length " + d.Code);
             foreach (var b in reply(q))
-                if (observation?.Match(b,match) ?? match(b)) return Task.FromResult<byte[]?>(b);
+                if (observation?.Match(b,match,d) ?? match(b)) return Task.FromResult<byte[]?>(b);
             return Task.FromResult<byte[]?>(null);
         }
         Task<bool> Write(byte[] q)

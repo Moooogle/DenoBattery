@@ -115,6 +115,41 @@ static partial class UsbChecks
         var status = Packet(33,0,0x20,1); status[32]=0x21;
         var sonix = status.ToArray(); sonix[4]=62; sonix[32]+=62;
         var ping = hfd.ToArray(); ping[7]=1;
+        // Public X-Battery 9595038 capture: 32 payload bytes plus Windows ID.
+        // Only the identity prefix is recorded. Padding and checksum are simulated.
+        var m75Control = keyboard with { Product="2.4G Dongle",RadioRevision=0x0138,
+            Path=@"\\?\hid#vid_0c45&pid_fefe&mi_03#fixture#{hid}" };
+        var radio=Target(aula.Code,m75Control,sibling);
+        var level99=Hex("00 20 01 00 63 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 84");
+        var idQuery=Packet(33,0,2); idQuery[32]=2;
+        byte[] Identity(byte product)
+        {
+            var frame=Packet(33,0,2,0,0,0x40,0,0x30,0,0x45,0x0c,product,0x80,0x13);
+            frame[32]=unchecked((byte)frame.Sum(x=>(int)x));
+            return frame;
+        }
+        var paired75=Identity(6);
+        var sample75=radio.Reading(Replay(radio,(status,level99),(idQuery,paired75)));
+        check(radio.Profile.Protocol==BatteryProtocol.SonixRadio && radio.Port==m75Control &&
+            sample75 is {Name:"XINMENG M75",Percent:99,Kind:DeviceKind.Keyboard} &&
+            FeedbackReport.Build([sample75],[]).Contains("model=XINMENG M75") &&
+            radio.Reading(null) is {Name:"",ShowReceiver:true},
+            "M75 公开 99% 原始状态帧结合模拟配对身份，身份未核实时只显示接收器");
+        check(Replay(radio,(status,null))==null && Replay(radio,(status,status))==null &&
+            Replay(radio,(status,level99[..32]))==null && Replay(radio,(status,Change(level99,32,0)))==null &&
+            Replay(radio,(status,level99),(idQuery,Identity(10)))==null &&
+            Replay(radio,(status,level99),(idQuery,Change(paired75,32,0)))==null &&
+            Replay(radio,(status,level99),(idQuery,idQuery))==null &&
+            Replay(radio,(status,level99),(idQuery,null))==null,
+            "M75 状态错误不发身份查询，缺失、回显、同系列不同产品和错误校验均不出读数");
+        check(Target(aula.Code,m75Control with {RadioRevision=0x0139}).Profile.Protocol!=BatteryProtocol.SonixRadio &&
+            Target(aula.Code,m75Control with {Path=m75Control.Path.Replace("03#","03&col01#")}).Profile.Protocol!=BatteryProtocol.SonixRadio &&
+            Target(aula.Code,m75Control with {Product="Other"}).Profile.Protocol!=BatteryProtocol.SonixRadio &&
+            UsbProfiles.Match(aula.Code,[m75Control,m75Control])==null &&
+            UsbProfiles.Match(aula.Code,[m75Control,sibling with {Product="Other"}])==null &&
+            UsbProfiles.Match(aula.Code,[m75Control,sibling with {Page=0xff60}])==null &&
+            !DeviceReader.ByteReport(new DeviceReader.BatteryCaps {Report=1,Bits=8,Count=32},0,33),
+            "M75 专用路径排除其他版本、分集合、异名、重复控制口和编号报告");
         Hex("02 00 05 00 02").CopyTo(info,21);
         check(Replay(x87,(ping,info)) == 76 && Replay(x87,(ping,null),(status,sonix)) == 62 &&
             Replay(ajazz,(status,sonix)) == 62 && Replay(ajazz,(status,null),(hfd,info)) == null &&
@@ -130,6 +165,36 @@ static partial class UsbChecks
         var endPage = Hex("00 55 10 18 18 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 10 02 63 00 00 00 00 00 00");
         var next = Packet(33,0,0xaa,16,24,24,0,0,1);
         var zero = status.ToArray(); zero[8]=1; zero[32]++;
+        var genericFe = Target(aula.Code,keyboard,sibling);
+        ProbeReply RejectedStatus(byte[] packet)
+        {
+            var observation = new ProbeObservation();
+            if (Session(genericFe,_=>[packet],observation:observation).Single().HasReading)
+                throw new Exception("invalid battery");
+            return observation.Evidence.Reply;
+        }
+        check(RejectedStatus(status)==ProbeReply.Echo && RejectedStatus(zero)==ProbeReply.EmptyLevel &&
+            RejectedStatus(Change(sonix,32,0))==ProbeReply.InvalidChecksum &&
+            RejectedStatus(Change(Change(sonix,4,101),32,134))==ProbeReply.OutOfRange,
+            "共享接收器诊断区分回显、零占位、校验失败和越界，不保留原始报文");
+        int exchanges = 0;
+        var burst = Session(genericFe,q => {
+            exchanges++;
+            if (!q!.SequenceEqual(status)) throw new Exception("unexpected SONiX command");
+            return [status,zero,Change(sonix,32,0),sonix];
+        });
+        check(exchanges==1 && burst.Single().Percent==62 &&
+            Replay(genericFe,(status,zero))==null &&
+            Replay(genericFe,(status,Change(sonix,4,101)))==null,
+            "SONiX 同一次查询跳过回显、空状态和校验错误，继续接收有效电量，不把零占位当读数");
+        var emptyInfo=Packet(33,0,0x55,0x10,0x18);
+        var otherInfo=Change(info,21,3);
+        check(Session(x87,q=>q!.SequenceEqual(ping) ? [emptyInfo,otherInfo,info] : throw new Exception()).Single().Percent==76 &&
+            Replay(x87,(ping,otherInfo))==null && Replay(x87,(ping,Change(info,26,0)))==null &&
+            Replay(x87,(ping,emptyInfo),(status,sonix))==62 &&
+            Session(f87,_=>[Change(info,26,0),Change(info,26,255),info]).Single().Percent==76 &&
+            Replay(f87,(hfd,emptyInfo))==null,
+            "共享键盘同一次收包忽略错型号和占位页，身份不符不追加查询，空页才走既有备用路径");
         check(ak820.Port == akControl && Replay(ak820,(status,status),(hfd,mainPage),(next,endPage)) == 99 &&
             Replay(ak820,(status,zero),(hfd,mainPage),(next,endPage)) == 99 &&
             Replay(ak820,(status,sonix)) == 62 && Replay(ak820,(status,null),(hfd,mainPage),(next,mainPage)) == null &&

@@ -98,6 +98,12 @@ static partial class UsbChecks
                 product+" 与泛称接收器的身份冲突，不按鼠标发送厂商命令");
         }
         var request = Packet(8,0xb5,1);
+        var link = new ProbeObservation();
+        var rejected = Session(ugreen,_=>[Packet(8,0xb5,0x67,1,88)],observation:link);
+        check(!rejected.Single().HasReading && link.Evidence.Reply==ProbeReply.LinkOnly &&
+            Session(ugreen,_=>[Packet(8,0xb5,5,1,88),Packet(8,0xb5,1,1,73)],observation:link).Single().Percent==73 &&
+            link.Evidence.Reply==ProbeReply.Matched,
+            "绿联链路帧单独标记，不中断后续有效应答，也不把链路字节当读数");
         check(keyboard is {Kind:DeviceKind.Keyboard,Name:"",ShowReceiver:true,Percent:null} &&
             UsbProfiles.SharedInput("25A7:FA70","usb:k",shared[..^1]) == null &&
             UsbProfiles.Match("25A7:FA70",shared) == null &&

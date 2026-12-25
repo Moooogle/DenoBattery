@@ -11,7 +11,8 @@ static partial class DeviceReader
     static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase);
     static readonly Dictionary<string,long> SlowPolls = new(StringComparer.OrdinalIgnoreCase);
     static bool DeferCooldown(UsbTarget target) => target.Profile.Protocol is
-        BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard;
+        BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard
+        or BatteryProtocol.SonixRadio;
 
     internal static void RecordRequest(UsbTarget target, long now)
     {
@@ -25,7 +26,7 @@ static partial class DeviceReader
             target.Profile.Protocol == BatteryProtocol.Lingbao ? 60_000 :
             target.Code is "3554:FA09" or "2B89:0043" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
                 or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard ||
-            target.StandardInput ? 25_000 :
+            target.Profile.Protocol == BatteryProtocol.SonixRadio || target.StandardInput ? 25_000 :
             target.Profile.Protocol == BatteryProtocol.Evision && !target.Profile.Cable ? 600_000 : 0;
         if (interval == 0) return true;
         // Standard snapshots and vendor status reads can share a collection.
@@ -156,13 +157,16 @@ static partial class DeviceReader
         var port = target.Port;
         bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
         bool glw = target.Profile.Protocol == BatteryProtocol.GlwKeyboard;
+        bool radio = target.Profile.Protocol == BatteryProtocol.SonixRadio;
+        if (radio && (!port.SonixRadio || SonixRevision(handle) != port.RadioRevision ||
+            ProductName(handle) != port.Product)) return false;
         byte report = target.Profile.Protocol switch
         {
             BatteryProtocol.InphicSle => 6, BatteryProtocol.BetopKp70C => 2, BatteryProtocol.ByPush => 19,
             BatteryProtocol.Hs6209 when target.Code == "2B89:0043" => 0xb5,
             _ => 0
         };
-        if (report == 0 && !dragonfly && !glw && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
+        if (report == 0 && !dragonfly && !glw && !radio && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
             (target.Profile.Model is "AJAZZ AK820MAX" or "GS3101T-PRO" || port.Output == 65))) return true;
         if (!HidD_GetPreparsedData(handle,out var data)) return false;
         try
@@ -326,7 +330,7 @@ static partial class DeviceReader
                 target.Profile.Model != "AULA F87ProV2") { observation?.Fail(ProbeIssue.Timeout); return null; }
         }
 
-        bool Match(byte[] buffer, Func<byte[],bool> accept) => observation?.Match(buffer,accept) ?? accept(buffer);
+        bool Match(byte[] buffer, Func<byte[],bool> accept) => observation?.Match(buffer,accept,target) ?? accept(buffer);
 
         async Task<byte[]?> Receive(Func<byte[], bool> accept, CancellationToken token)
         {
