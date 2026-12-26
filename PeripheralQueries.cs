@@ -28,9 +28,12 @@ static partial class UsbQueries
                     (b[9] & 0x80) != 0 && (b[8] & 127) is > 0 and <= 100, 900);
                 return r == null ? null : r[8] & 127;
             case BatteryProtocol.Hs6209:
+                // 0043 can return a plausible status that disagrees with the battery.
+                // Keep this receiver on standard HID and Windows properties only.
+                if (d.Code == "2B89:0043") return null;
                 // B5 05 and unsolicited B5 67 carry link state, never a percentage.
                 r = await send(Frame(8,0xb5,1), b => b.Length == 8 && Starts(b,0xb5,1,1) &&
-                    (b[3] & 127) is >= 1 and <= 100 && (d.Code != "2B89:0043" || b[3] <= 100), 900);
+                    (b[3] & 127) is >= 1 and <= 100, 900);
                 return r == null ? null : r[3] & 127;
             case BatteryProtocol.Sprime:
                 r = await Ask(Frame(32,5,0x15,0,0,1), b => b.Length == 32 && Starts(b,5,0x15) &&

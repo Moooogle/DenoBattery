@@ -89,33 +89,30 @@ static partial class UsbChecks
         var keyboard = UsbProfiles.SharedInput("25A7:FA70","usb:k",shared);
         var b5 = P(1,0xffb5,1,8,8,0,"UGREEN Receiver");
         HidPort[] layout = [boot,P(1,1,2,7),P(2,1,6,16),P(2,1,128,2),P(2,12,1,3)];
-        var ugreen = DeviceReader.UgreenTarget("usb:m",[..layout,b5])!;
+        var ugreen = UsbProfiles.SharedInput("2B89:0043","usb:m",[..layout,b5])!;
         foreach (var product in new[]{"UGREEN Keyboard","UGREEN-K552"})
         {
             HidPort[] conflict = [boot with {Product=product},..layout[1..],b5];
-            check(UsbProfiles.SharedInput("2B89:0043","usb:k",conflict)==null &&
-                DeviceReader.UgreenTarget("usb:k",conflict)==null,
+            check(UsbProfiles.SharedInput("2B89:0043","usb:k",conflict)==null,
                 product+" 与泛称接收器的身份冲突，不按鼠标发送厂商命令");
         }
-        var request = Packet(8,0xb5,1);
+        var hs = Target("1EA7:0064",b5 with {Product=""});
         var link = new ProbeObservation();
-        var rejected = Session(ugreen,_=>[Packet(8,0xb5,0x67,1,88)],observation:link);
-        check(!rejected.Single().HasReading && link.Evidence.Reply==ProbeReply.LinkOnly &&
-            Session(ugreen,_=>[Packet(8,0xb5,5,1,88),Packet(8,0xb5,1,1,73)],observation:link).Single().Percent==73 &&
+        var rejected = Session(hs,_=>[Packet(8,0xb5,0x67,1,88)],observation:link);
+        check(!rejected.Any(d=>d.HasReading) && link.Evidence.Reply==ProbeReply.LinkOnly &&
+            Session(hs,_=>[Packet(8,0xb5,5,1,88),Packet(8,0xb5,1,1,73)],observation:link).Single().Percent==73 &&
             link.Evidence.Reply==ProbeReply.Matched,
-            "绿联链路帧单独标记，不中断后续有效应答，也不把链路字节当读数");
+            "HS6209 链路帧单独标记，不中断后续有效应答，也不把链路字节当读数");
         check(keyboard is {Kind:DeviceKind.Keyboard,Name:"",ShowReceiver:true,Percent:null} &&
             UsbProfiles.SharedInput("25A7:FA70","usb:k",shared[..^1]) == null &&
             UsbProfiles.Match("25A7:FA70",shared) == null &&
-            DeviceReader.UgreenTarget("usb:m",[..layout,b5 with {Product="other"}]) == null &&
-            DeviceReader.UgreenTarget("usb:m",[..layout,b5,b5]) == null &&
-            WidgetState.From([keyboard,ugreen.Reading(null),other],[]).Rows is
+            UsbProfiles.SharedInput("2B89:0043","usb:m",[..layout,b5,b5]) == null &&
+            WidgetState.From([keyboard,ugreen,other],[]).Rows is
                 [{Kind:DeviceKind.Mouse,Percent:null,ShowReceiver:true},{Kind:DeviceKind.Keyboard,Percent:null},{Kind:DeviceKind.Gamepad}],
-            "九集合共享键盘与六集合鼠标分别识别，未知厂商或重复控制接口不发送请求");
-        check(Replay(ugreen,(request,Packet(8,0xb5,1,1,88))) == 88 &&
-            Replay(ugreen,(request,Packet(8,0xb5,5,1,88))) == null &&
-            Replay(ugreen,(request,Packet(8,0xb5,103,1,88))) == null &&
-            Replay(ugreen,(request,Packet(8,0xb5,1,1,216))) == null,
-            "绿联 HS6209 协议构造帧只收有效百分比，连接状态和高位值都不充当电量");
+            "九集合共享键盘与六集合鼠标分别识别，排除重复控制接口");
+        var obsolete = new UsbTarget("2B89:0043",new(BatteryProtocol.Hs6209,"UGREEN"),b5,InputId:"usb:m");
+        check(Replay(obsolete)==null &&
+            Replay(hs,(Packet(8,0xb5,1),Packet(8,0xb5,1,1,56)))==56,
+            "绿联 0043 不发送旧查询，其他已支持鼠标的 56% 不被屏蔽");
     }
 }

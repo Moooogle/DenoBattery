@@ -163,7 +163,6 @@ static partial class DeviceReader
         byte report = target.Profile.Protocol switch
         {
             BatteryProtocol.InphicSle => 6, BatteryProtocol.BetopKp70C => 2, BatteryProtocol.ByPush => 19,
-            BatteryProtocol.Hs6209 when target.Code == "2B89:0043" => 0xb5,
             _ => 0
         };
         if (report == 0 && !dragonfly && !glw && !radio && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&

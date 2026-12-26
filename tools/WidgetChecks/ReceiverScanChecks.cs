@@ -229,7 +229,7 @@ static partial class UsbChecks
             Scan(Make(aula),child:(_,parent,id)=>new(parent,Guid.NewGuid(),null,null,44))[1].ShowReceiver,
             "功能节点和 HID 读数冲突、热拔插换父级、容器变化、未知值时不串电量，一致零值仍显示");
         check(Scan(Make(aula),os:0,child:(_,_,_)=>throw new Exception("unnecessary"))[1].Percent==0 &&
-            Scan(Make(green),child:(_,_,_)=>throw new Exception("unnecessary"))[0].Percent==88,
+            Scan(Make(hsMouse),child:(_,_,_)=>throw new Exception("unnecessary"))[0].Percent==88,
             "父设备真实零值和已验证厂商读数优先，不追加子设备属性查询");
         check(Scan(Make(compx),child:(_,p,id)=>new(p,id,62,63))[1].ShowReceiver &&
             trace.Any(l=>l.Contains("WindowsHid") && l.Contains("Ambiguous")) &&
@@ -325,12 +325,32 @@ static partial class UsbChecks
             trace.Last().Contains("Ambiguous"),
             "同一接收器的不同接口读数不一致时不任选一个");
         var levels = Make(compx,green);
-        levels.Devices.Add(new("xinput:1","",DeviceKind.Gamepad,null,Connection.Wired));
+        var wired = Gamepads.Decode(0,0,new(){Type=1,Level=3})!;
+        levels.Devices.Add(wired);
         levels.Devices.Add(new(Row(green),"",DeviceKind.Mouse,null,Connection.Usb));
-        check(Scan(levels,os:54) is [{Kind:DeviceKind.Mouse,Percent:88},{Kind:DeviceKind.Keyboard,Percent:54},
-            {Kind:DeviceKind.Gamepad,Connection:Connection.Wired,Percent:null}] &&
-            calls is [BatteryProtocol.Hs6209] && levels.Devices.Count==4,
-            "完整扫描合并系统键盘电量与绿联模拟回复，移除旧 USB 行，不向八字节键盘发送命令");
+        check(Scan(levels,osReading:p=>p==Parent(green)?100:54) is
+            [{Kind:DeviceKind.Mouse,Percent:100},{Kind:DeviceKind.Keyboard,Percent:54},
+             {Kind:DeviceKind.Gamepad,Connection:Connection.Wired,Percent:null}] &&
+            calls.Count==0 && levels.Devices.Count==4,
+            "合并两组独立系统电量，移除旧 USB 行，不向绿联或八字节键盘发送命令");
+        var none = Make(compx,green);
+        none.Devices.Add(wired);
+        var noLevels = Scan(none);
+        var noDataReport = FeedbackReport.Build(none.Devices.ToArray(),trace.ToArray());
+        check(noLevels is [{ShowReceiver:true,Percent:null},{ShowReceiver:true,Percent:null},
+                {Kind:DeviceKind.Gamepad,Connection:Connection.Wired,Percent:null,Band:null}] &&
+            calls.Count==0 && !noDataReport.Contains("Hs6209") && noDataReport.Contains("panel Gamepad - Wired Current -") &&
+            UiText.For(Language.Chinese).ConnectionLabel(noLevels[2])=="有线" &&
+            WidgetArtwork.CompactStatus(noLevels[2],UiText.For(Language.English),false)=="Wired",
+            "十五集合无电量时保留两个接收器，手柄按 XInput 有线状态显示，不猜测百分比或档位");
+        check(ReceiverCache.CacheIdentity(noLevels[0])!=noLevels[0].Id &&
+            ReceiverCache.CacheIdentity(noLevels[0])==ReceiverCache.CacheIdentity(noLevels[0] with {Percent=100}) &&
+            ReceiverCache.CacheIdentity(noLevels[1])==noLevels[1].Id &&
+            ReceiverCache.CacheIdentity(noLevels[0] with {Id=Row(hsMouse)})==Row(hsMouse),
+            "仅隔离绿联鼠标旧版来源不明的缓存，新读数和恢复使用同一键");
+        check(Scan(Make(green),os:56)[0].Percent==56 && calls.Count==0 &&
+            Scan(Make(green),child:(_,p,id)=>new(p,id,null,0))[0].Percent==0 && calls.Count==0,
+            "绿联保留 Windows 报告的 56% 和零值，不按数字过滤");
         foreach (var code in new[]{vgn,green})
         {
             DeviceReader.ReceiverInventory WithField()
@@ -342,12 +362,14 @@ static partial class UsbChecks
             }
             var ok = WithField();
             var control = ok.Standard.Single();
-            var target = new UsbTarget(code,new(code==green?BatteryProtocol.Hs6209:BatteryProtocol.DragonflyStatus,""),
-                control.Port,InputId:Row(code));
-            var field = DeviceReader.StandardTarget(code,new(Row(code),"",DeviceKind.Mouse,null,Connection.Receiver),
-                [(control.Port,DeviceReader.InputReport)])!;
-            check(DeviceReader.CanPoll(field,0) && DeviceReader.CanPoll(target,1) && !DeviceReader.CanPoll(field,2),
-                code+" 标准电量与专用协议共用接口时，两种查询分别限频");
+            if (code==vgn)
+            {
+                var target = new UsbTarget(code,new(BatteryProtocol.DragonflyStatus,""),control.Port,InputId:Row(code));
+                var field = DeviceReader.StandardTarget(code,new(Row(code),"",DeviceKind.Mouse,null,Connection.Receiver),
+                    [(control.Port,DeviceReader.InputReport)])!;
+                check(DeviceReader.CanPoll(field,0) && DeviceReader.CanPoll(target,1) && !DeviceReader.CanPoll(field,2),
+                    code+" 标准电量与专用协议共用接口时，两种查询分别限频");
+            }
             check(Scan(ok,0)[0].Percent==0 && calls.Contains(BatteryProtocol.StandardHid) &&
                 !calls.Any(p=>p is BatteryProtocol.Hs6209 or BatteryProtocol.DragonflyStatus),
                 code+" 系统 HID 返回真实 0% 时不再发送厂商查询");
@@ -367,12 +389,22 @@ static partial class UsbChecks
             var miss = WithField();
             var rows = Scan(miss);
             var feedback = FeedbackReport.Build(miss.Devices.ToArray(),trace.ToArray());
+            if (code==green)
+            {
+                check(rows[0] is {ShowReceiver:true,Percent:null} && rows[0].Id==Row(code) &&
+                    calls is [BatteryProtocol.StandardHid] && feedback.Contains("issue=ReadFailed") &&
+                    !feedback.Contains("Hs6209") && !feedback.Contains("fixture") &&
+                    Scan(WithField(),os:100)[0].Percent==100 && calls is [BatteryProtocol.StandardHid] &&
+                    Scan(WithField(),56)[0].Percent==56 && calls is [BatteryProtocol.StandardHid],
+                    "绿联标准读取失败仅补查系统来源，成功时保留标准值");
+                continue;
+            }
             check(feedback.Contains("StandardHid  无有效读数 / no valid reply  reply=None bytes=0 issue=ReadFailed") &&
-                feedback.Contains(code==green ? "Mouse 88%  reply=Matched bytes=8" : "Mouse 69%  reply=Matched bytes=21") &&
-                (code==green || feedback.Contains("Sonix  无有效读数 / no valid reply  reply=Rejected bytes=33 issue=NoValue")) &&
+                feedback.Contains("Mouse 69%  reply=Matched bytes=21") &&
+                feedback.Contains("Sonix  无有效读数 / no valid reply  reply=Rejected bytes=33 issue=NoValue") &&
                 !feedback.Contains("DEAD") && !feedback.Contains("fixture"),
                 code+" 反馈保留主协议失败与备用读取结果，拒绝的键盘报文只保留长度和状态");
-            check(rows[0].Id==Row(code) && rows[0].Percent==(code==green?88:69) && rows[1].ShowReceiver && rows[1].Percent==null &&
+            check(rows[0].Id==Row(code) && rows[0].Percent==69 && rows[1].ShowReceiver && rows[1].Percent==null &&
                 trace.Any(l=>l.StartsWith(code+"  StandardHid") && l.Contains("no valid reply")) &&
                 trace.Any(l=>l.StartsWith(code+"  ") && l.Contains("Mouse ")) &&
                 miss.Devices.Count(d=>d.Kind==DeviceKind.Mouse)==1 &&

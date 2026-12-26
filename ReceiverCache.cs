@@ -7,11 +7,17 @@ namespace DenoBattery;
 
 // Persist only the percentage for a recognized receiver interface. A cold start
 // never creates an online mouse from saved data or enumerates old receivers.
-[SupportedOSPlatform("windows")]
 static class ReceiverCache
 {
     private const string Path = @"HKEY_CURRENT_USER\Software\DenoBattery\Receivers";
 
+    // Older entries for this mouse may have come from an unreliable B5 reply.
+    // The stored percentage alone cannot identify the original source.
+    internal static string CacheIdentity(BatteryDevice device) =>
+        device.Kind == DeviceKind.Mouse && UsbProfiles.HardwareId(device.Id) == "2B89:0043"
+            ? device.Id + ":standard-v2" : device.Id;
+
+    [SupportedOSPlatform("windows")]
     public static void RestoreOrSave(BatteryDevice[] raw, ReadingHistory history, long now)
     {
         foreach (var device in raw)
@@ -21,7 +27,7 @@ static class ReceiverCache
             {
                 using var hash = SHA256.Create();
                 string key = BitConverter.ToString(hash.ComputeHash(
-                    Encoding.UTF8.GetBytes(device.Id.ToUpperInvariant()))).Replace("-", "");
+                    Encoding.UTF8.GetBytes(CacheIdentity(device).ToUpperInvariant()))).Replace("-", "");
                 // A negative value keeps estimates distinguishable from exact readings across restarts.
                 if (device.Percent is int percent)
                 {

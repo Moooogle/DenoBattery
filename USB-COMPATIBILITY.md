@@ -19,7 +19,7 @@
 
 - [新盟 M75 的公开实机记录](https://github.com/youmikk/X-Battery/commit/9595038491ac7e8f4cb16e26ebf97b2b2359edf1)给出了完整的 99% 状态帧。仅对 0C45:FEFE、版本 0138、产品名 2.4G Dongle、单独 MI_03 的 FF60:0061 双向 33 字节无编号报告使用此路径。先校验电量，再查配对键盘身份 0C45:8006。身份不符不显示 M75 读数。身份回复用公开前缀和合成尾部回放。普通 SONiX 和共用状态页在原有超时内继续等待有效帧，避免把空页当作读取结束。
 - Windows 未给出有效 BatteryLife 时，补查同一设备的 [BatteryPlusCharging](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterypluscharging)。只对该组合属性按 0–100、101–200 和 201 以上分区，忽略未知状态。狼蛛同布局的 FF01:FF01 四字节集合和 FA70 的 FF01:0000 八字节集合只补读 Windows 设备属性，绝不把短报告本身当百分比。组合属性已做全字节范围模拟，无法据此确认特定固件会提供该属性。
-- [S98 的同编号实测](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)中旋钮有输入时两个厂商集合都无推送。[RK61 电池码](https://github.com/xndrv/rk61/blob/main/BATTERY-TEST.md)来自键盘内部无线模块，未验证通过 FA70 的 USB 报告传回电脑，不换算百分比。绿联的链路帧和 SONiX 的回显、空值、校验失败及越界只记录固定诊断分类，不保留原始内容。
+- [S98 的同编号实测](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)中旋钮有输入时两个厂商集合都无推送。[RK61 电池码](https://github.com/xndrv/rk61/blob/main/BATTERY-TEST.md)来自键盘内部无线模块，未验证通过 FA70 的 USB 报告传回电脑，不换算百分比。HS6209 的链路帧和 SONiX 的回显、空值、校验失败及越界只记录固定诊断分类，不保留原始内容。
 
 - 针对下列四类接收器，补查 Windows 为[复合设备每个 USB 功能创建的独立节点](https://learn.microsoft.com/windows-hardware/drivers/hid/plug-and-play-support)。它位于 HID 集合和物理接收器之间。只有接口号、硬件编号、父节点和设备容器都匹配时才读 BatteryLife。若只有这一层提供有效值，诊断标记为 `WindowsUsbFunction`。与 HID 读数冲突时不显示百分比。
 - 若 `25A7:FA70` 九集合键盘的 FF02 和 FF01 分别声明了标准电量字段，且前者读取失败，则补读同一接收器的唯一标准输入电量快照。成功读到 0%、忙碌或限频时不执行补读。测试使用模拟的系统属性和标准字段，不能据此断定实际固件声明了电量，也不把专用报告 06 的固定字节当成电量。
@@ -31,7 +31,7 @@
 - [YUNZII B98 PRO](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5231) 和 [ERA75](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/1111) 的九个集合、长度和编号一致。仅在两处产品名相符、九个集合齐全时标注型号。沿用现有协议，不从型号推断电量。[ATAS ZA641](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5085) 与狼蛛 S98 的六个集合也相同，不能只凭布局标作 S98。
 - [RK98 实测更正](https://github.com/wushuai0802/myfinder-device-battery/issues/3982#issuecomment-7999646239)指出，报告 06 只有七字节负载，第九字节超出报告范围。充电前后不变的状态不能换算为电量。[绿联 0043 实测](https://github.com/School-User/ugreen-mouse-hyprland#protocol-notes)的 B5 67 也不是可验证的电量值，不套用另一接收器的 B5 33 命令。
 
-- 绿联和 VGN 鼠标有可用的标准电量字段时先读该字段，包括有效的 0%。若读取未取得值，只有名称与接口组合均通过原有检查的接收器才会尝试专用查询。若设备正在读取或处于限频期，则不追加查询。离线测试从接口分组运行到面板选行，模拟标准字段失效、同编号双接收器、独立键鼠和多接口共存，不能代替具体固件的实物验证。
+- 绿联和 VGN 鼠标有可用的标准电量字段时先读该字段，包括有效的 0%。若读取未取得值，这两类鼠标中只有已确认的 VGN 接收器会尝试专用查询。若设备正在读取或处于限频期，则不追加查询。离线测试从接口分组运行到面板选行，模拟标准字段失效、同编号双接收器、独立键鼠和多接口共存，不能代替具体固件的实物验证。
 
 - 对已匹配的 `0C45:FEFE`、`1A2C:7FFF`、`25A7:FA70` 键盘和 `2B89:0043` 鼠标，已有读数优先。没有电量时，检查当前 USB 父设备和对应的 [Windows 设备容器](https://learn.microsoft.com/windows/apps/develop/devices-sensors/device-information-properties)是否提供 [System.Devices.BatteryLife](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterylife)。只接受同一在线设备提供的 0–100 单字节百分比，拒绝共享容器、已知蓝牙容器、读取中换设备和未知状态。设备路径及容器标识仅留在本机。
 - 标准 HID 增加 [RelativeStateOfCharge](https://www.usb.org/sites/default/files/pdcv11.pdf#page=37)（电池页 85，用法 64），仅接受逻辑范围 0–100 的单值。`0C45:FEFE` 厂商查询无读数时，也会检查同一物理设备上声明的标准电量字段。系统属性与 HID 备用路径以合成输入回归，不能据此声称具体固件提供这些字段。
@@ -45,7 +45,7 @@
 - [英菲克 IN9 星闪接收器](https://github.com/wushuai0802/myfinder-device-battery/issues/959)（`7768:642C`）在 MI_01 的 FFB2:0001 上持续只读监听 64 字节报告。约每 30 秒一次的心跳以 `06 FA 03 00 00 03` 开头，下一字节是百分比。型号以[报告者的更正](https://github.com/wushuai0802/myfinder-device-battery/issues/736#issuecomment-6968213711)为准。[实机复核](https://github.com/wushuai0802/myfinder-device-battery/issues/959#issuecomment-7596967690)支持过滤连接切换时的瞬态零值，尚不能用第八字节判断充电状态。
 - [北通鲲鹏 70C 的接口和读数记录](https://github.com/wushuai0802/myfinder-device-battery/issues/3125)（`20BC:5174`）来自 [v1.4.4-beta.2](https://github.com/wushuai0802/myfinder-device-battery/blob/v1.4.4-beta.2/engine/providers/betop.py)，该版本对这一编号仅用明文 `02 15`，记录中的 100% 尚未经独立电量计核对。电乃仅在接收器产品名、复合接口、双向报告 02 和唯一匹配的 XInput 槽位都确定后查询。按[同系列 70A 抓包](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/212#issuecomment-7157982693)校验回复，第三字节为百分比。无法绑定时保留系统状态，绝不把有线标记换算为满电。
 - [iLovbee B98](https://github.com/s0ng1v/Octans/pull/263) 和其他键盘共用 `3554:FA09`。仅对 SIN、2.4、版本 3001 和 MI_01 的 FF02:0002 双向 20 字节接口启用被动监听。验证帧头、状态和校验和，排除休眠帧及插线时跳出的异常 50%。
-- [绿联接收器](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4505)（`2B89:0043`）按六集合识别鼠标。优先使用标准电量字段，名称和 [B5 报告](https://github.com/wushuai0802/myfinder-device-battery/issues/3330) 匹配时按 [HS6209](https://github.com/battery-hub/battery-hub/blob/main/src/main/hid/drivers/hs6209.js) 尝试读取。只回放了构造的协议样本，不能保证所有固件均响应。
+- [绿联接收器](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4505)（`2B89:0043`）按六集合识别鼠标。该编号的 B5 状态符合通用 [HS6209 格式](https://github.com/battery-hub/battery-hub/blob/main/src/main/hid/drivers/hs6209.js)也无法保证百分比准确。自 1.2.17 起不对它发起此查询，隔离旧版来源不明的鼠标缓存，仅采用标准 HID 或 Windows 的有效读数。没有读数时仅显示接收器。离线测试覆盖同机键鼠及有线手柄、系统零值和正常中间值，未在该接收器上实测系统电量。
 - `25A7:FA70` 的[九集合布局](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/4768)可识别键盘接收器，不能区分多个品牌。FF02 仅有 8 字节 Feature，未发现可证实的厂商电量应答，不发送 17 字节查询。
 
 ## 接收器识别与查询范围

@@ -1,5 +1,5 @@
 {
-  "version": "1.2.16",
-  "zh": "• 修复迈从 G87 V2 无线接收器在键盘栏缺失的问题。型号和接口匹配时读取电量，无有效读数时仅显示接收器。\n• 改进狼途 T87 和高斯 GS3101T-PRO 的识别，为匹配的 GS3101T-PRO 增加双页电量读取。\n• 部分接收器可补读 Windows HID 设备和接口的电量。修复绿联键盘可能触发鼠标查询的问题。",
-  "en": "• Fix missing MCHOSE G87 V2 wireless receivers in the keyboard row. Read battery levels on matching models and interfaces. Show only the receiver when no valid reading is available.\n• Recognize Langtu T87 and GANSS GS3101T-PRO keyboards and read both battery status pages on matching GS3101T-PRO receivers.\n• Check Windows HID device and interface battery properties on selected receivers. Prevent mouse queries on UGREEN keyboards."
+  "version": "1.2.17",
+  "zh": "• 修复部分绿联鼠标可能显示错误电量的问题。改用标准 HID 或 Windows 读数，忽略旧缓存。没有可靠读数时仅显示接收器。\n• 部分无线键鼠现在也能从 Windows 复合 USB 设备和充电状态属性读取电量。部分 FA70 键盘可在常规读取失败后尝试标准输入报告。\n• 为新盟 M75 增加配对身份校验。部分键盘收到空回复后会继续等待有效电量，反馈中的脱敏诊断也能区分更多读取异常。",
+  "en": "• Prevent misleading readings on affected UGREEN mice. Use standard HID or Windows battery data and ignore old cached values. Show only the receiver when no reliable reading is available.\n• Check additional Windows battery properties on composite USB devices, including charge status. On compatible FA70 keyboards, try a standard input report if the primary read fails.\n• Verify the paired keyboard before showing XINMENG M75 battery levels. Keep listening after empty responses on supported keyboards and distinguish more read errors in optional, redacted diagnostics."
 }

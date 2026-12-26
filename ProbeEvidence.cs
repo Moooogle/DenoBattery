@@ -36,12 +36,12 @@ sealed class ProbeObservation
     // Only classify known status formats; never copy bytes from input reports.
     static ProbeReply Rejection(UsbTarget target,byte[] frame)
     {
-        if (target.Code == "2B89:0043" && target.Profile.Protocol == BatteryProtocol.Hs6209 &&
+        if (target.Profile.Protocol == BatteryProtocol.Hs6209 &&
             frame.Length == 8 && frame[0] == 0xb5)
         {
             if (frame[1] is 5 or 0x67) return ProbeReply.LinkOnly;
             if (frame[1] == 1 && frame[2] == 1)
-                return frame[3] == 0 ? ProbeReply.EmptyLevel : ProbeReply.OutOfRange;
+                return (frame[3] & 127) == 0 ? ProbeReply.EmptyLevel : ProbeReply.OutOfRange;
         }
         if (target.Code == "0C45:FEFE" && target.Profile.Protocol is BatteryProtocol.Sonix or BatteryProtocol.HfdKeyboard or BatteryProtocol.SonixRadio &&
             frame.Length == 33 && frame[0] == 0 && frame[1] == 0x20 && frame[2] == 1 && frame[3] == 0)

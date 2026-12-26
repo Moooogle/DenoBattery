@@ -208,7 +208,7 @@ static partial class DeviceReader
                 layout.Any(p => p.Is(0xff01,0) && p.Path == snapshot.Port.Path))
                 fallbacks[target] = snapshot;
         }
-        foreach (var group in sharedPorts.Where(x => x.Code is "2B89:0043" or "391D:1A37" or "3837:3033")
+        foreach (var group in sharedPorts.Where(x => x.Code is "391D:1A37" or "3837:3033")
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
@@ -216,7 +216,6 @@ static partial class DeviceReader
             var collections = group.Select(x => x.Port).ToArray();
             var vendor = (group.First().Code,device.Kind) switch
             {
-                ("2B89:0043",DeviceKind.Mouse) => UgreenTarget(id,collections),
                 ("391D:1A37",DeviceKind.Mouse) => DragonflyTarget(device,collections),
                 ("3837:3033",DeviceKind.Keyboard) => UsbProfiles.GlwTarget(device,collections),
                 _ => null
@@ -303,15 +302,6 @@ static partial class DeviceReader
             devices.AddRange(result);
         }
         await FillReceiverLevels(devices,windowsSources,container,readWindows,diagnostic,readHid);
-    }
-
-    internal static UsbTarget? UgreenTarget(string id, HidPort[] ports)
-    {
-        if (UsbProfiles.SharedInput("2B89:0043",id,ports) == null) return null;
-        var control = ports.Single(p => p.Is(0xffb5,1));
-        if (control.Product.Trim().ToUpperInvariant() is not ("UGREEN MOUSE" or "UGREEN RECEIVER"))
-            return null;
-        return new("2B89:0043",new(BatteryProtocol.Hs6209,"UGREEN"),control,InputId:id);
     }
 
     [StructLayout(LayoutKind.Sequential)]

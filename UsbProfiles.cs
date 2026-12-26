@@ -49,7 +49,7 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol == BatteryProtocol.GlwKeyboard)
             return new(InputId ?? Port.Path,name,DeviceKind.Keyboard,level,Connection.Receiver,ShowReceiver: !level.HasValue);
-        if (Profile.Protocol == BatteryProtocol.DragonflyStatus || Code == "2B89:0043" && Profile.Protocol == BatteryProtocol.Hs6209)
+        if (Profile.Protocol == BatteryProtocol.DragonflyStatus)
             return new(InputId ?? Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol is BatteryProtocol.ByPush or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
             (Code == "0C45:FEFE" && Profile.Protocol == BatteryProtocol.Sonix))
