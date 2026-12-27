@@ -8,7 +8,7 @@ static partial class UsbChecks
         // paths. Model names and success replies below are independent controls.
         const string green = "2B89:0043", vgn = "391D:1A37", compx = "25A7:FA70",
             glw = "3837:3033", mouse65 = "1D57:FA65", internalKb = "0B05:19B6",
-            aula = "1A2C:7FFF", keyboard = "0C45:FEFE", hsMouse = "1EA7:0064";
+            aula = "1A2C:7FFF", keyboard = "0C45:FEFE", hsMouse = "1EA7:0064", hsComposite = "1EA7:0066";
         string Parent(string code) => @"USB\VID_" + code.Replace(":","&PID_") + @"\fixture";
         string Row(string code) => "usb:" + Parent(code);
         DeviceReader.ReceiverInventory Make(params string[] codes)
@@ -27,7 +27,7 @@ static partial class UsbChecks
                     };
                     string path = @"HID#VID_" + code.Replace(":","&PID_") + $"&MI_{mi:X2}&Col{++index:X2}#fixture";
                     var entry = (code,Parent(code),new HidPort(path,page,usage,input,output,feature,name));
-                    (code is keyboard or hsMouse or mouse65 ? inventory.Ports : inventory.Shared).Add(entry);
+                    (code is keyboard or hsMouse or hsComposite or mouse65 ? inventory.Ports : inventory.Shared).Add(entry);
                 }
                 switch (code)
                 {
@@ -45,6 +45,10 @@ static partial class UsbChecks
                         Add(1,0x59,1,0,0,51); Add(0,1,128,2); Add(0,0xff31,0x76,6,0,64);
                         Add(0,0xff82,0xcf,17,61,61); Add(0,0xff31,0x79,32,64,64);
                         Add(0,12,1,3); Add(0,1,12,2,2);
+                        break;
+                    case hsComposite:
+                        Add(0,1,6,9,2); Add(1,1,2,7); Add(1,12,1,3); Add(1,1,128,2);
+                        Add(1,0xffbc,0x88,2); Add(1,0xffb5,1,8,8);
                         break;
                     case hsMouse:
                         Add(1,0xffb5,1,8,8); Add(1,1,2,7);
@@ -110,7 +114,10 @@ static partial class UsbChecks
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(baseRead) => [baseReply],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(profileRead) => [profileReply],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(tailRead) => [tailReply],
-                    BatteryProtocol.Hs6209 when q!.SequenceEqual(Packet(8,0xb5,1)) => [Packet(8,0xb5,1,1,88)],
+                    BatteryProtocol.Hs6209 when target.Code==hsComposite && target.Port.Is(0xffb5,1) &&
+                        target.Port.Interface(1) && q!.SequenceEqual(Packet(8,0xb5,1)) =>
+                        [Packet(8,0xb5,5,0x94,4,0,1,8),Packet(8,0xb5,0x67),Packet(8,0xb5,1,1,56)],
+                    BatteryProtocol.Hs6209 when target.Code==hsMouse && q!.SequenceEqual(Packet(8,0xb5,1)) => [Packet(8,0xb5,1,1,88)],
                     BatteryProtocol.DragonflyStatus when q![1]==0xfd => [Packet(21,8,0xfd,0,1,2,3,4,5,6,0,1,0,14,0xd6)],
                     BatteryProtocol.DragonflyStatus when q![1]==2 => [Packet(21,8,2,0,0,4,0,1,69,0,0xab)],
                     BatteryProtocol.Sonix => [Packet(33,0xde,0xad,0xbe,0xef)],
@@ -126,6 +133,38 @@ static partial class UsbChecks
                 }).GetAwaiter().GetResult();
             return WidgetState.From(scan.Devices.ToArray(),[]).Rows;
         }
+
+        // A keyboard boot collection is also present on standalone mice.
+        // Synthetic status data checks routing, not the accuracy of this firmware.
+        var optical = new PhysicalInput(Parent("FFFF:0001"));
+        optical.Observe(InputFunctions.Mouse,"USB Optical Mouse","",false);
+        var touch = new PhysicalInput(Parent("FFFF:0002"));
+        touch.Observe(InputFunctions.Other,"HID Touch Controller","",false);
+        var combo = new PhysicalInput(Parent(hsComposite));
+        combo.Observe(InputFunctions.Mouse | InputFunctions.Keyboard,"2.4G Mouse","",false);
+        var wiredMouse = optical.Resolve(false)!;
+        var six = Make(hsComposite);
+        var inputs = new DeviceReader.ReceiverInventory([wiredMouse]);
+        inputs.Ports.AddRange(six.Ports);
+        var rowsWithMouse = Scan(inputs);
+        var reportWithMouse = FeedbackReport.Build(inputs.Devices.ToArray(),trace.ToArray());
+        check(wiredMouse is {Kind:DeviceKind.Mouse,Connection:Connection.Wired} &&
+            UsbProfiles.Match("FFFF:0001",[new("fixture",1,2,6,0,0)])==null &&
+            touch.Resolve(false)==null && combo.Resolve(false)==null &&
+            rowsWithMouse is [{Kind:DeviceKind.Mouse,Percent:56},{Kind:DeviceKind.Keyboard,Id:""}] &&
+            calls is [BatteryProtocol.Hs6209] && reportWithMouse.Contains("lower-priority Mouse FFFF:0001 Wired") &&
+            reportWithMouse.Contains("panel Mouse 1EA7:0066 Receiver Current 56 model=-") &&
+            reportWithMouse.Contains("empty Keyboard") && !reportWithMouse.Contains("fixture"),
+            "六集合鼠标只读 FFB5 状态，保留独立有线鼠标，不把触控和启动键盘接口当成额外键盘");
+        var hsTarget = Target(hsComposite,six.Ports.Select(x=>x.Port).ToArray());
+        var linkOnly = Session(hsTarget,_=>[Packet(8,0xb5,5,0x94,4,0,1,8),Packet(8,0xb5,0x67)]);
+        check(!linkOnly.Any(d=>d.HasReading) && WidgetState.From([wiredMouse,..linkOnly],[]).Rows[0]==wiredMouse,
+            "只有旧状态页和链路帧时不显示电量，不挤掉在线有线鼠标");
+        var withKeys = new DeviceReader.ReceiverInventory([wiredMouse,InputIdentity.BuiltIn]);
+        withKeys.Ports.AddRange(six.Ports);
+        check(Scan(withKeys)[1]==InputIdentity.BuiltIn && calls is [BatteryProtocol.Hs6209] &&
+            Scan(new DeviceReader.ReceiverInventory([wiredMouse]))[0]==wiredMouse && calls.Count==0,
+            "独立键盘与六集合接收器并存时保留键盘，接收器移除后有线鼠标仍可入选");
 
         var mixed = Make(glw,mouse65);
         var internalPorts = Make(internalKb).Shared.Select(x=>x.Port).ToArray();
