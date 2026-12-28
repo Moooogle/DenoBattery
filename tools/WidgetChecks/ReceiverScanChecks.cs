@@ -9,6 +9,7 @@ static partial class UsbChecks
         const string green = "2B89:0043", vgn = "391D:1A37", compx = "25A7:FA70",
             glw = "3837:3033", mouse65 = "1D57:FA65", internalKb = "0B05:19B6",
             aula = "1A2C:7FFF", keyboard = "0C45:FEFE", hsMouse = "1EA7:0064", hsComposite = "1EA7:0066";
+        const string vt3 = "24AE:1462", g7 = "0E6A:0110", logitech = "046D:C547";
         string Parent(string code) => @"USB\VID_" + code.Replace(":","&PID_") + @"\fixture";
         string Row(string code) => "usb:" + Parent(code);
         DeviceReader.ReceiverInventory Make(params string[] codes)
@@ -21,13 +22,14 @@ static partial class UsbChecks
                 {
                     var name = code switch
                     {
+                        g7 => "AULA-G7", vt3 => "Rapoo Gaming Device",
                         green => "UGREEN Receiver", vgn => "Dragonfly F1 V2 Pro+",
                         glw => "MCHOSE G87 V2 2.4G",
                         compx => "2.4G Wireless Receiver", aula => "2.4G Wireless Device", _ => ""
                     };
                     string path = @"HID#VID_" + code.Replace(":","&PID_") + $"&MI_{mi:X2}&Col{++index:X2}#fixture";
                     var entry = (code,Parent(code),new HidPort(path,page,usage,input,output,feature,name));
-                    (code is keyboard or hsMouse or hsComposite or mouse65 ? inventory.Ports : inventory.Shared).Add(entry);
+                    (code is keyboard or hsMouse or hsComposite or mouse65 or vt3 or logitech ? inventory.Ports : inventory.Shared).Add(entry);
                 }
                 switch (code)
                 {
@@ -45,6 +47,19 @@ static partial class UsbChecks
                         Add(1,0x59,1,0,0,51); Add(0,1,128,2); Add(0,0xff31,0x76,6,0,64);
                         Add(0,0xff82,0xcf,17,61,61); Add(0,0xff31,0x79,32,64,64);
                         Add(0,12,1,3); Add(0,1,12,2,2);
+                        break;
+                    case vt3:
+                        Add(0,1,2,8); Add(1,1,6,9,2); Add(1,1,6,19); Add(1,12,1,3); Add(1,1,128,2);
+                        Add(1,0xff00,14,33,33); Add(1,0xff00,15,0,0,33); Add(1,0xff00,16,0,0,33);
+                        Add(1,0xff00,17,32,32); Add(1,0xff00,2,19,19); Add(1,0xff00,18,24,24);
+                        Add(2,0xff00,1,513,513);
+                        break;
+                    case logitech:
+                        Add(0,1,2,14); Add(1,1,6,17,2); Add(1,12,1,5); Add(1,1,128,2);
+                        Add(2,0xff00,1,7,7); Add(2,0xff00,2,20,20);
+                        break;
+                    case g7:
+                        Add(3,0xff02,2,65,65); Add(4,12,1,16,16);
                         break;
                     case hsComposite:
                         Add(0,1,6,9,2); Add(1,1,2,7); Add(1,12,1,3); Add(1,1,128,2);
@@ -80,6 +95,8 @@ static partial class UsbChecks
             }
             return inventory;
         }
+        // Public passive capture, ferloom/Wireless-Device-Battery-Monitor #890.
+        var status07 = Hex("07 20 04 F0 0A F0 0A 01 64 00 03 01 00 62 46 01 02 02 BB");
         var calls = new List<BatteryProtocol>();
         var trace = new List<string>();
         var baseRead=Packet(65,0,0x55,4,0,56,56);
@@ -108,8 +125,27 @@ static partial class UsbChecks
                             new(ProbeReply.Matched,(ushort)target.Port.Input) : new(Issue:ProbeIssue.ReadFailed)));
                 }
                 var probe = new ProbeObservation();
+                if (target.Profile.Protocol == BatteryProtocol.HidPlus)
+                {
+                    Task<byte[]?> Reply(byte[]? q,Func<byte[],bool> accept,int timeout)
+                    {
+                        if (q is not [17,1,..] || q.Length!=20) throw new Exception("HID++ request");
+                        var b=Packet(20,17,1,q[2],q[3]);
+                        switch (q[2],q[3]>>4)
+                        {
+                            case (0,0): b[4]=(q[4]*256+q[5]) switch {5=>9,0x1004=>12,_=>0}; break;
+                            case (9,2): b[4]=3; break;
+                            case (12,0): b[5]=2; break;
+                            case (12,1): b[4]=65; break;
+                        }
+                        return Task.FromResult(probe.Match(b,accept,target)?b:null);
+                    }
+                    return Task.FromResult(new DeviceReader.PollResult(
+                        HidPlus.Read(target,Reply).GetAwaiter().GetResult(),Evidence:probe.Evidence));
+                }
                 var values = Session(target,q => target.Profile.Protocol switch
                 {
+                    BatteryProtocol.Rapoo when target.Code==vt3 && target.Passive && q==null => [status07],
                     BatteryProtocol.Fa65 when q==null => [Packet(5,3,0x10,0x40,1,63)],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(baseRead) => [baseReply],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(profileRead) => [profileReply],
@@ -166,6 +202,61 @@ static partial class UsbChecks
             Scan(new DeviceReader.ReceiverInventory([wiredMouse]))[0]==wiredMouse && calls.Count==0,
             "独立键盘与六集合接收器并存时保留键盘，接收器移除后有线鼠标仍可入选");
 
+        var vtLayout = Make(vt3).Ports.Select(t=>t.Port).ToArray();
+        var vtTarget = Target(vt3,vtLayout);
+        var vtPort = vtTarget.Port;
+        check(vtLayout.Length==12 && vtPort.Interface(1) && vtPort.Is(0xff00,2) && vtTarget.Passive &&
+            new byte[]{0xbb,0xb8,0xb9,0xba}.All(end=>Replay(vtTarget,(null,[..status07[..^1],end]))==100),
+            "VT3 V2 十二集合仅监听 MI_01 的 FF00:0002，公开四帧均读到 100%");
+        var siblings = vtLayout.Where(p=>p!=vtPort).ToArray();
+        check(UsbProfiles.Match(vt3,siblings)==null && UsbProfiles.Match(vt3,[..vtLayout,vtPort])==null &&
+            UsbProfiles.Match(vt3,[..siblings,vtPort with {Path="hid&mi_02"}])==null &&
+            UsbProfiles.Match(vt3,[..siblings,vtPort with {Input=18}])==null &&
+            UsbProfiles.Match(vt3,[..siblings,vtPort with {Feature=19}])==null &&
+            UsbProfiles.Match(vt3,[vtPort])==null,
+            "缺鼠标接口、重复接口、错页和错误长度不进入雷柏电量监听");
+        foreach (var (index,rejected) in new (int,byte)[]{(0,8),(1,0x24),(7,0),(7,4),(8,0),(8,101),(13,0x64),(14,0x47)})
+        {
+            byte[] otherFrame = [..status07];
+            otherFrame[index] = rejected;
+            check(Replay(vtTarget,(null,otherFrame))==null &&
+                Session(vtTarget,_=>[status07[..18],otherFrame,status07]).Single().Percent==100,
+                $"VT3 V2 忽略无效状态字节 {index}={rejected} 后继续收包");
+        }
+        foreach (var code in new[]{vt3,logitech})
+        {
+            var pair = Make(aula,code);
+            var rowsForPair = Scan(pair,child:(_,_,_)=>null);
+            var sanitized = FeedbackReport.Build(pair.Devices.ToArray(),trace.ToArray());
+            check(rowsForPair[0].Percent==(code==vt3?100:65) &&
+                rowsForPair[1] is {Kind:DeviceKind.Keyboard,Name:"",Percent:null,ShowReceiver:true} &&
+                calls.Count==1 && sanitized.Contains("WindowsHid") && !sanitized.Contains("fixture") &&
+                (code==vt3 ? sanitized.Contains("model=Rapoo VT3 V2") : sanitized.Contains("HidPlus  Mouse 65%")),
+                code+" 独立鼠标与六集合键盘并存，模拟 HID++ 或回放报告 07，键盘无值不串用");
+        }
+        var g7Field = Make(g7);
+        var audioControl = g7Field.Shared.Single(p=>p.Port.Interface(3));
+        g7Field.Standard.Add((g7,audioControl.Parent,audioControl.Port,DeviceReader.InputReport));
+        check(Scan(g7Field,standard:37,os:56).Last() is {Kind:DeviceKind.Earbuds,Percent:37} &&
+            calls is [BatteryProtocol.StandardHid],"G7 仅在声明了标准电量时使用该字段，优先于系统备用读数");
+        var g7Scan = Make(g7);
+        var g7Ports = g7Scan.Shared.Select(t=>t.Port).ToArray();
+        var headset = Scan(g7Scan).Single(d=>d.Kind==DeviceKind.Earbuds);
+        check(headset is {Name:"AULA G7",ShowReceiver:true,Percent:null,Online:false} && calls.Count==0 &&
+            FeedbackReport.Build(g7Scan.Devices.ToArray(),trace.ToArray()).Contains("model=AULA G7") &&
+            UiText.For(Language.Chinese).Description(headset).Contains("暂无耳机电量"),
+            "狼蛛 G7 普通版双接口只显示接收器，不声称耳机开机，不发送厂商查询");
+        check(Scan(Make(g7),os:0).Last() is {Kind:DeviceKind.Earbuds,Percent:0,ShowReceiver:false} &&
+            Scan(Make(g7),child:(_,p,id)=>new(p,id,82,null)).Last().Percent==82 &&
+            Scan(Make(g7),child:(port,p,id)=>new(p,id,port.Interface(3)?22:82,null)).Last().ShowReceiver &&
+            calls.Count==0,"G7 系统读数保留零值，冲突属性不显示百分比");
+        foreach (var wrong in new[]{"AULA-G7Pro","AULA-G7 V2","","AULA-G7Max"})
+            check(UsbProfiles.SharedInput(g7,Row(g7),[g7Ports[0] with {Product=wrong},g7Ports[1]])==null,
+                "G7 排除冲突型号或无名称集合 "+wrong);
+        check(UsbProfiles.SharedInput(g7,Row(g7),g7Ports[1..])==null &&
+            UsbProfiles.SharedInput(g7,Row(g7),[g7Ports[0] with {Output=64},g7Ports[1]])==null &&
+            UsbProfiles.SharedInput(g7,Row(g7),[g7Ports[0],g7Ports[1] with {Path="hid&mi_02"}])==null &&
+            UsbProfiles.Match(g7,g7Ports)==null,"G7 不套用 Pro 协议，缺集合、错接口或长度不符不识别");
         var mixed = Make(glw,mouse65);
         var internalPorts = Make(internalKb).Shared.Select(x=>x.Port).ToArray();
         var layout = mixed.Shared.Select(x=>x.Port).ToArray();

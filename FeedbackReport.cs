@@ -76,6 +76,9 @@ sealed class FeedbackReport
         ("2717:50A9" or "2717:50A8", "XIAOMI MK71 PRO") => "Xiaomi MK71 Pro",
         ("32C2:0018", "ACER OKR232") => "Acer OKR232",
         ("391D:1A37", "VGN DRAGONFLY F1 V2 PRO+") => "VGN Dragonfly F1 V2 Pro+",
+        ("0E6A:0110", "AULA G7") => "AULA G7",
+        ("24AE:1462", "RAPOO VT3 V2") => "Rapoo VT3 V2",
+        ("1A2C:7FFF", "AULA S100") => "AULA S100",
         ("1A2C:7FFF", "AULA S98") => "AULA S98",
         ("0C45:FEFE", "AULA F87PROV2") => "AULA F87ProV2",
         ("0C45:FEFE", "AULA MINI 60 HE PRO") => "AULA MINI 60 HE PRO",
@@ -100,6 +103,16 @@ sealed class FeedbackReport
         _ => null
     };
 
+    internal static string? RecentError(string error)
+    {
+        if (Regex.IsMatch(error, @"\A(Startup|Instance|Activate|Graphics|Window|Running) 0x[0-9A-F]{8}\z"))
+            return error;
+        var match = Regex.Match(error,@"\A(Graphics 0x80070002 (?:Bundle|Renderer|Native|Runtime|Other)) ([a-f0-9]{32})\z");
+        if (!match.Success) return null;
+        bool current = match.Groups[2].Value == typeof(FeedbackReport).Assembly.ManifestModule.ModuleVersionId.ToString("N");
+        return match.Groups[1].Value + (current ? " SameBuild" : " OtherBuild");
+    }
+
     public static string Build(BatteryDevice[] devices, string[] trace)
     {
         var app = typeof(FeedbackReport).Assembly;
@@ -115,8 +128,7 @@ sealed class FeedbackReport
             var info = new FileInfo(path);
             if (info.Exists && info.Length <= 64 && info.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-7))
             {
-                string error = File.ReadAllText(path);
-                if (Regex.IsMatch(error, @"\A(Startup|Instance|Activate|Graphics|Window|Running) 0x[0-9A-F]{8}\z"))
+                if (RecentError(File.ReadAllText(path)) is string error)
                     lines.Add("last error (7d) " + error);
             }
         }

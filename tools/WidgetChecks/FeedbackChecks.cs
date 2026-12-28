@@ -26,6 +26,17 @@ static class FeedbackChecks
         check(builds == 0 && draft.Preview == "" && draft.Create(1,"").Diagnostics == "" && builds == 0,
             "未勾选时打开、复制或生成请求均不读取诊断");
         draft.Include(true);
+        var missingCode = LaunchDiagnostics.ErrorCode(LaunchStage.Graphics,
+            new FileNotFoundException(@"private directory", "libSkiaSharp.dll"));
+        var arbitrary = LaunchDiagnostics.ErrorCode(LaunchStage.Graphics,
+            new FileNotFoundException("private message", @"C:\private\libSkiaSharp.dll"));
+        check(missingCode.Length<=64 && FeedbackReport.RecentError(missingCode)=="Graphics 0x80070002 Native SameBuild" &&
+            FeedbackReport.RecentError(missingCode[..^32] + new string('0',32))=="Graphics 0x80070002 Native OtherBuild" &&
+            FeedbackReport.RecentError("Graphics 0x80070002")=="Graphics 0x80070002" &&
+            FeedbackReport.RecentError(arbitrary)=="Graphics 0x80070002 Other SameBuild" &&
+            !arbitrary.Contains("private") && FeedbackReport.RecentError(missingCode+"\n") == null &&
+            FeedbackReport.RecentError(missingCode.Replace("Native","private")) == null,
+            "图形缺件摘要只含固定类别及是否同一构建，忽略路径、原文及非法后缀");
         var report = draft.Preview;
         check(report.Contains("panel Mouse 1532:00B6") && report.Contains("Razer DeathAdder V3 Pro") &&
             report.Contains("Mouse, Keyboard -> Mouse") && report.Contains("20/20/0") && report.Contains("0x80070002") &&

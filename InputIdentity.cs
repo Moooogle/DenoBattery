@@ -58,6 +58,8 @@ static class InputIdentity
     public static string? WirelessKeyboard(string product) => IsF99(product) ? "AULA F99" :
         NormalizeProduct(product) switch
         {
+            "aula s100" or "aula-s100" or "aula s100 keyboard" or
+            "aula-s100_1" or "aula-s100_2" or "aula-s100_3" => "AULA S100",
             "acer okr232" or "okr232" or "acer okr232 keyboard" => "Acer OKR232",
             "aula s98" or "aula s98 keyboard" or "aula s98 bt" or "aula s98 5.0" or
             "aula-s98" or "aula-s98 3.0" or "aula-s98 5.2" or "aula s98 3.0" or "aula s98 5.2" => "AULA S98",

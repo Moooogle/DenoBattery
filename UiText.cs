@@ -82,9 +82,15 @@ readonly record struct UiText(bool English)
         {
             if (device.Name == "AULA S98")
                 value = English ? "2.4G · Fn+B shows charge on F1–F10" : "2.4G · 按 Fn+B 查看 F1–F10 电量灯";
+            else if (device.Name == "AULA S100")
+                value += English ? " · Switch to Bluetooth to check battery" : " · 可切换到蓝牙查看电量";
             else if (device.Name.Length == 0)
-                value += English ? " · On AULA S98, press Fn+B for battery lights" : " · 若为狼蛛 S98，按 Fn+B 看电量灯";
+                value += English ? " · Fn+B on AULA S98 · Bluetooth on S100" :
+                    " · 若为狼蛛 S98，按 Fn+B 看电量灯。若为 S100，可用蓝牙查看电量";
         }
+        if (device is {Kind:DeviceKind.Earbuds,Name:"AULA G7",Connection:Connection.Receiver,
+                ShowReceiver:true,Percent:null} && last == null)
+            value += English ? " · No battery reading" : " · 暂无耳机电量";
         return $"{DeviceName(device)} · {value}";
     }
 

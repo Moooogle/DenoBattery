@@ -12,18 +12,22 @@ static class BluetoothBatteryService
 {
     internal static int? Parse(byte[] bytes) => bytes.Length == 1 && bytes[0] <= 100 ? bytes[0] : null;
 
-    internal static async Task Fill(List<BatteryDevice> devices, IEnumerable<(string Id, ulong Address)> candidates,
-        Func<ulong,Task<int?>> read)
+    internal static async Task Fill(List<BatteryDevice> devices, IEnumerable<(string Id, ulong Address, string Model)> candidates,
+        Func<ulong,string,Task<int?>> read)
     {
-        foreach (var (id,address) in candidates)
+        foreach (var (id,address,model) in candidates)
         {
             if (devices.Any(d => d.Id == id)) continue;
-            if (await read(address) is int level && level is >= 0 and <= 100)
-                devices.Add(new(id,"AULA S98",DeviceKind.Keyboard,level,Connection.Bluetooth));
+            // The classic enumeration can already have a row for this BLE address.
+            int index = devices.FindIndex(d=>d.Id=="bt-keyboard:" + address.ToString("X12"));
+            if (index >= 0 && (devices[index].HasReading || devices[index].Name != model)) continue;
+            if (await read(address,model) is not int level || level is < 0 or > 100) continue;
+            if (index >= 0) devices[index] = devices[index] with {Percent=level};
+            else devices.Add(new(id,model,DeviceKind.Keyboard,level,Connection.Bluetooth));
         }
     }
 
-    internal static async Task<int?> Read(ulong address)
+    internal static async Task<int?> Read(ulong address,string model)
     {
 #if NETFRAMEWORK
         try
@@ -32,7 +36,7 @@ static class BluetoothBatteryService
             var token = timeout.Token;
             using var device = await G2Battery.Complete(BluetoothLEDevice.FromBluetoothAddressAsync(address),token);
             if (device == null || device.ConnectionStatus != BluetoothConnectionStatus.Connected ||
-                device.BluetoothAddress != address || InputIdentity.WirelessKeyboard(device.Name) != "AULA S98") return null;
+                device.BluetoothAddress != address || InputIdentity.WirelessKeyboard(device.Name) != model) return null;
             var services = await G2Battery.Complete(device.GetGattServicesForUuidAsync(
                 GattServiceUuids.Battery,BluetoothCacheMode.Cached),token);
             try

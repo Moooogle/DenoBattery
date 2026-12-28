@@ -40,6 +40,9 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
+        if (Code == "24AE:1462" && Profile.Protocol == BatteryProtocol.Rapoo)
+            return new(Port.Path,level.HasValue ? name : "Rapoo",DeviceKind.Mouse,level,
+                Connection.Receiver,ShowReceiver:!level.HasValue);
         if (Profile.Protocol == BatteryProtocol.SonixRadio)
             return new(Port.Path,level.HasValue ? "XINMENG M75" : "",DeviceKind.Keyboard,
                 level,Connection.Receiver,ShowReceiver:!level.HasValue);
@@ -150,6 +153,12 @@ static partial class UsbProfiles
     {
         // These receivers also enumerate a mouse or keyboard emulation device.
         // Only the complete layout identifies the primary input. No vendor I/O.
+        // The original G7 is a different receiver from the Pro and V2.
+        // Only Windows properties and a declared standard battery field are eligible.
+        if (code == "0E6A:0110" && ports.Length == 2 &&
+            One(3,0xff02,2,65,65) && One(4,12,1,16,16) &&
+            ports.All(p=>p.Product.Trim().Equals("AULA-G7",StringComparison.OrdinalIgnoreCase)))
+            return new(id,"AULA G7",DeviceKind.Earbuds,null,Connection.Receiver,ShowReceiver:true);
         if (code == "3837:3033" && ports.Length == 9 && One(0,1,6,9,2) && One(1,1,0,65,65) &&
             One(2,0xff31,0x74,65,65) && One(3,0xff70,0x71,65,65) && One(4,12,1,3) &&
             One(4,1,128,3) && One(4,1,12,2) && One(4,1,6,16,2) && One(5,1,2,8))
@@ -176,8 +185,12 @@ static partial class UsbProfiles
                 ? "VGN Dragonfly F1 V2 Pro+" : "",DeviceKind.Mouse,null,Connection.Dongle);
         if (code == "1A2C:7FFF" && One(2,0xff01,1,65,65) && One(1,0xff01,0xff01,4) &&
             One(0,1,6,65,2) && One(1,1,6,64) && One(1,12,1,3) && One(1,1,128,2))
-            return new(id,ports.Any(p => InputIdentity.WirelessKeyboard(p.Product) == "AULA S98") ? "AULA S98" : "",
-                DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
+        {
+            var models = ports.Select(p=>InputIdentity.WirelessKeyboard(p.Product))
+                .Where(name=>name!=null).Distinct().ToArray();
+            string name = models.Length == 1 && models[0] is "AULA S98" or "AULA S100" ? models[0]! : "";
+            return new(id,name,DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
+        }
         if (code is not ("1915:1025" or "B6A4:4001")) return null;
         if (ports.Any(p => p.Is(1,6) && InputIdentity.IsF99(p.Product)) &&
             !ports.Any(p => p.Product.IndexOf("mouse",StringComparison.OrdinalIgnoreCase) >= 0))
@@ -263,6 +276,7 @@ static partial class UsbProfiles
         Add(BatteryProtocol.Areson, "260D:1074 260D:1090+", "DAREU EM901X");
         Add(BatteryProtocol.Rapoo, "24AE:1417 24AE:4617+", "Rapoo VT3 Max");
         Add(BatteryProtocol.Rapoo, "24AE:1414 24AE:4614+", "Rapoo VT9");
+        Add(BatteryProtocol.Rapoo, "24AE:1462", "Rapoo VT3 V2");
         Add(BatteryProtocol.Rapoo, "24AE:1464", "Rapoo VT3S V2");
         Add(BatteryProtocol.Solakaka, "04F3:026F 04F3:026E+", "Solakaka SM809 Pro");
         Add(BatteryProtocol.Haste, "03F0:028E 03F0:048E+", "HyperX Pulsefire Haste");
@@ -403,6 +417,9 @@ static partial class UsbProfiles
                 ports.Any(x => x.Is(0xff03,0) && x.Input == 8 && x.Output == 0 && x.Feature == 0),
             BatteryProtocol.Compx => p.Is(0xff02, 2) && p.Duplex(17),
             BatteryProtocol.Areson or BatteryProtocol.AresonSteps => p.Is(0xff02, 2) && p.Feature == 17,
+            BatteryProtocol.Rapoo when code == "24AE:1462" =>
+                p.Interface(1) && p.Is(0xff00,2) && p.Duplex(19) && p.Feature == 0 &&
+                ports.Count(x=>x.Is(0xff00,2)) == 1 && ports.Any(x=>x.Interface(0) && x.Is(1,2) && x.Input==8),
             BatteryProtocol.Rapoo when code == "24AE:1464" => p.Is(0xff00, 2) && p.Duplex(19) && p.Feature == 0,
             BatteryProtocol.Rapoo => p.Is(0xff00, 2) && (p.Input is 16 or 19 || p.Input == 13 && code == "24AE:1417"),
             BatteryProtocol.Solakaka => p.Is(10, 0) && p.Input == 32,

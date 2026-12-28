@@ -87,7 +87,7 @@ static partial class DeviceReader
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
             bool g2 = id is "35BB:A209" or "35BB:A009";
-            bool shared = id is "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033";
+            bool shared = id is "0E6A:0110" or "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033";
             if (id == null || code == null && !usbOnly && !g2 && !shared && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
@@ -116,7 +116,7 @@ static partial class DeviceReader
             }
             // Keep the connection-only fallback if the mouse collection cannot
             // be tied to one physical receiver. Never merge two by model alone.
-            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "7768:642C" or "20BC:5174" or "3554:FA09" or "41E4:2201" or "258A:0138" or "0B05:1ACE"
+            if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "24AE:1462" or "7768:642C" or "20BC:5174" or "3554:FA09" or "41E4:2201" or "258A:0138" or "0B05:1ACE"
                 or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018" or "3554:FB35" or "3554:FB36"
                 or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"
                 or "05AC:024F" or "0C45:FEFE" or "088D:052F" or "32C2:0027"))
@@ -185,7 +185,7 @@ static partial class DeviceReader
             RemoveInputFallback(devices,group.Key);
             devices.Add(device);
             candidates[id] = device;
-            if (group.First().Code is "1A2C:7FFF" or "25A7:FA70" or "2B89:0043")
+            if (group.First().Code is "1A2C:7FFF" or "25A7:FA70" or "2B89:0043" or "0E6A:0110")
                 windowsSources.Add(new(group.Key,device.Id,device.Kind,collections));
         }
         // A descriptor can advertise a battery value that never answers.

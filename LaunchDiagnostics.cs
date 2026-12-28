@@ -13,11 +13,29 @@ static class LaunchDiagnostics
     public static LaunchStage Stage;
     private static int reporting;
 
+    private static readonly string[] RequiredFiles = ["SkiaSharp.dll", "libSkiaSharp.dll", "System.Memory.dll",
+        "System.Buffers.dll", "System.Numerics.Vectors.dll", "System.Runtime.CompilerServices.Unsafe.dll"];
+
+    internal static string ErrorCode(LaunchStage stage,Exception error)
+    {
+        var cause = error.GetBaseException();
+        string code = $"{stage} 0x{cause.HResult:X8}";
+        if (stage != LaunchStage.Graphics || cause is not FileNotFoundException missing) return code;
+        // Never persist exception text, paths or arbitrary file names in the feedback summary.
+        string category = missing.FileName switch
+        {
+            "SkiaSharp.dll" when missing.Message == string.Join(", ", RequiredFiles) => "Bundle",
+            "SkiaSharp.dll" => "Renderer",
+            "libSkiaSharp.dll" => "Native",
+            string file when RequiredFiles.Contains(file) => "Runtime",
+            _ => "Other"
+        };
+        return $"{code} {category} {typeof(LaunchDiagnostics).Assembly.ManifestModule.ModuleVersionId:N}";
+    }
+
     internal static void CheckFiles(string directory)
     {
-        string[] required = ["SkiaSharp.dll", "libSkiaSharp.dll", "System.Memory.dll",
-            "System.Buffers.dll", "System.Numerics.Vectors.dll", "System.Runtime.CompilerServices.Unsafe.dll"];
-        var missing = required.Where(name => !File.Exists(Path.Combine(directory, name))).ToArray();
+        var missing = RequiredFiles.Where(name => !File.Exists(Path.Combine(directory, name))).ToArray();
         if (missing.Length > 0)
             throw new FileNotFoundException(string.Join(", ", missing), missing[0]);
     }
@@ -54,7 +72,7 @@ static class LaunchDiagnostics
             try
             {
                 File.WriteAllText(Path.Combine(directory, "last-error.txt"),
-                    $"{stage} 0x{error.GetBaseException().HResult:X8}");
+                    ErrorCode(stage,error));
             }
             catch (Exception) { }
             return file;

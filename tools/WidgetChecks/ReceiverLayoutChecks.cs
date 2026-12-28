@@ -326,6 +326,36 @@ static partial class UsbChecks
             named.Name == "AULA S98" && zh.Description(named).Contains("F1–F10") &&
             en.ConnectionLabel(named)!.Contains("Fn+B") && !zh.Description(named with {Percent=37}).Contains("Fn+B"),
             "S98 接收器提示键盘电量灯，共享编号不认定型号，有读数优先显示");
+        var s100 = UsbProfiles.SharedInput("1A2C:7FFF",id98,[s98[0] with {Product="AULA-S100"},..s98[1..]])!;
+        var uncertain = UsbProfiles.SharedInput("1A2C:7FFF",id98,[s98[0] with {Product="AULA-S100"},
+            s98[1] with {Product="AULA S98"},..s98[2..]])!;
+        check(s100.Name=="AULA S100" && s100.ShowReceiver && !s100.HasReading && uncertain.Name=="" &&
+            zh.Description(s100).Contains("蓝牙") && !zh.Description(s100).Contains("Fn+B") &&
+            !en.Description(s100 with {Percent=71}).Contains("Bluetooth") &&
+            generic.Name=="" && en.Description(generic).Contains("S100") &&
+            FeedbackReport.Build([s100],[]).Contains("model=AULA S100"),
+            "S100 精确名称才标型号，共享或冲突名称不猜，2.4G 无读数时给出蓝牙提示");
+        var s100Bt = new BluetoothReadings();
+        for (int i=1;i<=3;i++)
+            s100Bt.Observe("slot"+i,@"BTHLE\DEV_"+i.ToString("X12"),DeviceKind.Keyboard,"AULA-S100_"+i,i==3?0:null);
+        s100Bt.Observe("pro",@"BTHLE\DEV_000000000004",DeviceKind.Keyboard,"AULA-S100Pro",null);
+        s100Bt.Observe("wrong",@"BTHLE\DEV_000000000005",DeviceKind.Mouse,"AULA-S100_1",null);
+        var sameAddress = HeadsetReader.ConnectedDevice(new(){Name="AULA-S100_1",Address=1,Connected=1})!;
+        List<BatteryDevice> linked = [sameAddress,s100];
+        s100Bt.Apply(linked);
+        var readAddresses = new List<ulong>();
+        BluetoothBatteryService.Fill(linked,s100Bt.MissingBatteries(),(address,model)=>{
+            if(model!="AULA S100") throw new Exception("Wrong model");
+            readAddresses.Add(address);
+            return Task.FromResult<int?>(address==1?73:42);
+        }).GetAwaiter().GetResult();
+        check(readAddresses.OrderBy(x=>x).SequenceEqual(new ulong[]{1,2}) &&
+            linked.Count==4 && linked[0] is {Name:"AULA S100",Percent:73,Connection:Connection.Bluetooth} &&
+            linked[1]==s100 && linked.Single(d=>d.Id=="slot2") is {Name:"AULA S100",Percent:42} &&
+            linked.Single(d=>d.Id=="slot3").Percent==0 &&
+            InputIdentity.WirelessKeyboard("AULA-S100_4")==null &&
+            InputIdentity.WirelessKeyboard("AULA-S100_1 extra")==null,
+            "S100 三个蓝牙配对名按地址校验，保留系统零值，不重复显示、不回填接收器、不查询 Pro");
         var classic = HeadsetReader.ConnectedDevice(new(){Name="AULA-S98 3.0",Address=9,Connected=1})!;
         var btClassic = new BluetoothReadings();
         btClassic.Observe("bt9",@"BTHENUM\DEV_000000000009",null,"AULA-S98 3.0",37);
@@ -344,7 +374,7 @@ static partial class UsbChecks
         bt.Observe("e",@"BTHLE\DEV_000000000006",null,"AULA S98",null);
         var devices = new List<BatteryDevice>();
         bt.Apply(devices);
-        BluetoothBatteryService.Fill(devices,bt.MissingBatteries(),address =>
+        BluetoothBatteryService.Fill(devices,bt.MissingBatteries(),(address,model) =>
             address == 1 ? Task.FromResult(BluetoothBatteryService.Parse([53])) : throw new Exception()).GetAwaiter().GetResult();
         check(devices is [{Percent:0},{Id:"a",Percent:53,Connection:Connection.Bluetooth}] &&
             BluetoothBatteryService.Parse([0]) == 0 && BluetoothBatteryService.Parse([100]) == 100 &&

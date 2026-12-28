@@ -1,5 +1,5 @@
 {
-  "version": "1.2.17",
-  "zh": "• 修复部分绿联鼠标可能显示错误电量的问题。改用标准 HID 或 Windows 读数，忽略旧缓存。没有可靠读数时仅显示接收器。\n• 部分无线键鼠现在也能从 Windows 复合 USB 设备和充电状态属性读取电量。部分 FA70 键盘可在常规读取失败后尝试标准输入报告。\n• 为新盟 M75 增加配对身份校验。部分键盘收到空回复后会继续等待有效电量，反馈中的脱敏诊断也能区分更多读取异常。",
-  "en": "• Prevent misleading readings on affected UGREEN mice. Use standard HID or Windows battery data and ignore old cached values. Show only the receiver when no reliable reading is available.\n• Check additional Windows battery properties on composite USB devices, including charge status. On compatible FA70 keyboards, try a standard input report if the primary read fails.\n• Verify the paired keyboard before showing XINMENG M75 battery levels. Keep listening after empty responses on supported keyboards and distinguish more read errors in optional, redacted diagnostics."
+  "version": "1.2.18",
+  "zh": "• 新增雷柏 VT3 V2 无线鼠标电量读取。电乃只监听接收器主动上报的状态，校验配对型号后显示电量。\n• 新增狼蛛 G7 普通版接收器识别。仅在 Windows 或标准 HID 提供有效电量时显示百分比，否则显示接收器状态。\n• 改进狼蛛 S100 识别，支持三个蓝牙配对名称及标准蓝牙电量服务。2.4G 模式仍需系统提供读数。\n• 自愿附带的反馈诊断可区分图形组件缺失的类别和出错版本，不包含文件路径。",
+  "en": "• Read Rapoo VT3 V2 mouse battery levels from passive receiver reports after verifying the paired model.\n• Recognize the original AULA G7 receiver. Show a percentage only when Windows or standard HID provides a valid level.\n• Recognize all three AULA S100 Bluetooth pairing names and check the standard Bluetooth Battery Service. In 2.4 GHz mode, readings still depend on the system.\n• Optional feedback diagnostics distinguish missing graphics components and indicate whether the error came from the current build. File paths stay private."
 }

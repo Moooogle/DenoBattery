@@ -138,6 +138,13 @@ static partial class UsbQueries
                 if (p == BatteryProtocol.AresonSteps) return r[6] <= 10 ? r[6] * 10 : null;
                 return r[6];
 
+            case BatteryProtocol.Rapoo when d.Code == "24AE:1462":
+                // The receiver pushes report 07. The paired product ID is little-endian.
+                // Reject idle/empty reports and frames from a different paired mouse.
+                r = await Ask(null,b => b.Length == 19 && b[0] == 7 && (b[1] & 15) <= 2 &&
+                    b[7] is 1 or 2 or 3 && b[8] is >= 1 and <= 100 && b[13] == 0x62 && b[14] == 0x46,5500);
+                return r?[8];
+
             case BatteryProtocol.Rapoo:
                 r = await Ask(null, b => b.Length == d.Port.Input && b[0] == 7 &&
                     (b[1] & 15) <= 2 && b[7] is 1 or 2 && b[8] <= 100, 5500);

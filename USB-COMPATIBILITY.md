@@ -4,7 +4,7 @@
 
 ## 如何理解测试结果
 
-- 电乃的电量协议表包含 354 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
+- 电乃的电量协议表包含 355 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。
 - 对照[公开设备清单](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor#supported-devices)中上一轮保留的 55 条记录，去重后共 53 个编号。1.1.2 有 23 个进入接口检查，1.1.3 有 50 个。表中「旧版入口」沿用最初的对照基线。ATK Zero 的两个接收器和插线编号作为独立对照，未计入 53 个。插线编号 373B:1154 使用单独的目标地址。
 - [逐项对照表](release/Compatibility/Deno-MultiDevice-check.csv)比较编号筛选。实际读取还要通过接口匹配、打开设备、查询、收包和校验。硬件清单来自特定项目的反馈，不能代表市场占有率或实机成功率。
 - 在 Mac 上构建 Windows x64 .NET Framework 4.8 包，并用同一份 C# 查询逻辑运行离线回放。测试包含公开抓包、按协议构造的模拟帧、无响应和错误报文。共用一条协议的各型号可能复用同一测试帧。未在本轮连接 Windows 真机验证。
@@ -14,6 +14,12 @@
 - 迈从 G87 V2 与其他键盘共用 `3837:3033`。按[九个 HID 集合](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5237)识别键盘接收器。只有 MI_01 的产品名为 `MCHOSE G87 V2 2.4G`、其他产品名无冲突、0001:0000 双向均为无编号 65 字节报告时才查询。按[公开协议](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/mchose_glw_keyboard.py)只读活动配置索引及两段配置，核对命令、长度、偏移和电量范围。不更改配置，不记录配置内容。[其他项目的实机读数](https://github.com/wushuai0802/myfinder-device-battery/issues/3944)与电乃的离线模拟回放分开评价。
 - [GS3101T-PRO](https://github.com/wushuai0802/myfinder-device-battery/issues/4028) 与[狼途 T87](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 同用 `0C45:FEFE`，要求九集合及两个控制接口产品名一致。仅对匹配的 GS3101T-PRO 按[高斯驱动](https://ganss.driveall.cn/assets/layout-classic-ExAYBiru.js)的 GET_DEVICE_INFO 读取 FF60 双页，在两页回显正确、设备标识为 0C45:8009、模式为 2 且电量为 1–100 时采信。设备标识和模式为保守筛选条件，尚无该型号实机原始应答验证。T87 只补充型号识别。
 - [K600S 采样](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5066#issuecomment-8018537553)中 557 次读取的报告 06 不变，不能据此推断电量。[狼途 L98](https://github.com/wushuai0802/myfinder-device-battery/issues/4100) 与狼蛛 S98 也有相同的六集合，不能据此区分型号或套用电量命令。
+
+## 1.2.18 接收器验证记录
+
+- 雷柏 VT3 V2（`24AE:1462`）只监听 MI_01 的 FF00:0002。按[公开实测记录及后续回复](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/890)回放了四条 19 字节的报告 07，配对产品编号均为 4662，电量均为 100%。不使用其他厂商通道，不推断充电状态。错配、短帧、空值和越界测试为模拟输入。
+- 狼蛛 G7 普通版按[公开布局](https://github.com/wushuai0802/myfinder-device-battery/issues/3926)核对 `0E6A:0110`、AULA-G7 名称、MI_03 FF02:0002 双向 65 字节与 MI_04 000C:0001 双向 16 字节。仅使用标准 HID 电量字段或同一设备的 Windows 电量属性。无读数时只显示接收器，不推断耳机开机。未验证普通版的厂商电量协议，不套用 Pro 和 V2。
+- [狼蛛 S100 驱动](https://www.aulacn.com/index/index/search.html?keyword=S100) 1.0.4.9 的配置列出有线 7384、7885 和无线 7FFF。静态检查发现电池图标资源和无线灯效、握手及休眠设置，未确认可读取电量的无线报文。[同编号六集合](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2878)不能区分 S100、S98 及其他键盘。仅在产品名明确时标注型号。[蓝牙模式](https://manuals.plus/aula/s100-wireless-mechanical-keyboard-manual)支持识别 AULA-S100_1 至 AULA-S100_3，蓝牙读数只归属相应蓝牙设备。S100 和 G7 的系统读数均为离线模拟，尚无电乃实机验证。
 
 ## 接收器的备用电量来源
 
@@ -56,7 +62,7 @@
 - `0C45:FEFE` 共用接收器根据 MI_03 产品名和 33 字节双向 FF60:0061 接口区分[狼蛛](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/aula_keyboard.py)、[前行者](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/eweadn_x87.py)和[黑爵](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/ajazz_ak980.py)的查询方式。未匹配的保留既有 SONiX 查询。仅在完整产品名和接口均匹配时使用以下两种查询，MI_04 不发命令。
   - [AJAZZ AK820MAX 公开实机记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2854)中，MI_03 的 33 字节接口伴有同一接收器的 MI_04 FF59:0061 65 字节接口。旧查询无电量时，读取地址 0 和 24 的两页设备信息，核实 0C45:8044、无线模式及第二页回显。公开双页离线回放为 99%。
   - [AJAZZ AK980 PRO 2.4G 的 65 字节固件](https://github.com/wushuai0802/myfinder-device-battery/issues/966)在 MI_03 请求 48 字节数据，核实 0C45:8039 和无线模式。测试用公开应答前缀补零。33 字节固件保持原查询顺序。
-- `05AC:024F` 的 520 和 6 字节 FF00 键盘组合仅识别连接。`1A2C:7FFF` 的[无线键盘布局](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)仅显示接收器，蓝牙模式优先使用 Windows 提供的电量，已连接且名称明确为 S98 的低功耗蓝牙键盘缺少电量时尝试标准 180F/2A19 服务。仍无可靠的 [2.4 GHz 电量应答](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/research/receiver-followup-2026-12-14.md)。[狼蛛 S98 原厂说明书](https://www.aulastar.com/uploads/soft/20260612/1-26061216325S02.pdf)第 3、8 页列出蓝牙配对名 AULA-S98 3.0 和 AULA-S98 5.2，以及 Fn+B 查看 F1 至 F10 电量灯的方法。电乃不会把灯格或其他设备的读数当作接收器电量。[原厂 S98 驱动](https://www.aulastar.com/keyboard/list_29_5/) 1.0.3.2 的配置区分有线 1A2C:7680 和无线 1A2C:7FFF。静态核对发现无线 BB AA 99 88 帧用于灯效与握手，未找到可解码的电量查询，和[同型号实机记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)一致。
+- `05AC:024F` 的 520 和 6 字节 FF00 键盘组合仅识别连接。`1A2C:7FFF` 的[无线键盘布局](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)仅显示接收器，蓝牙模式优先使用 Windows 提供的电量，已连接且名称明确为 S98 或 S100 的低功耗蓝牙键盘缺少电量时尝试标准 180F/2A19 服务。仍无可靠的 [2.4 GHz 电量应答](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/research/receiver-followup-2026-12-14.md)。[狼蛛 S98 原厂说明书](https://www.aulastar.com/uploads/soft/20260612/1-26061216325S02.pdf)第 3、8 页列出蓝牙配对名 AULA-S98 3.0 和 AULA-S98 5.2，以及 Fn+B 查看 F1 至 F10 电量灯的方法。电乃不会把灯格或其他设备的读数当作接收器电量。[原厂 S98 驱动](https://www.aulastar.com/keyboard/list_29_5/) 1.0.3.2 的配置区分有线 1A2C:7680 和无线 1A2C:7FFF。静态核对发现无线 BB AA 99 88 帧用于灯效与握手，未找到可解码的电量查询，和[同型号实机记录](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)一致。
 - `391D:1A37` 使用 [VGN 网页驱动](https://drive.vgnlab.com.cn/)的 Dragonfly F1 V2 Pro+ 设备定义。按[型号表](https://drive.vgnlab.com.cn/assets/index-CJRhA9t1.js)匹配接收器、设备名和 FF04:0001，核对双向报告 08。[传输层](https://drive.vgnlab.com.cn/assets/vendor-misc-DrrAWDCa.js)根据对应接口确定长度，电乃仅接受含报告号 21 或 64 字节的布局，不访问 FF60。按[鼠标协议](https://drive.vgnlab.com.cn/assets/vendor-bytech-BFFWoupK.js)先用 FD 握手，校验通过后才请求 02 状态。核对长度、连接标志和校验和，屏蔽充电位。握手中的设备标识不记录。按原厂格式离线回放，未在电乃上连接实机验证。
 
 ## 1.2.8 电量读取修正

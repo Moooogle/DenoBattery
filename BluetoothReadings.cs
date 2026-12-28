@@ -46,16 +46,17 @@ sealed class BluetoothReadings
         return hex.All(Uri.IsHexDigit) ? hex.ToUpperInvariant() : null;
     }
 
-    internal IEnumerable<(string Id, ulong Address)> MissingBatteries()
+    internal IEnumerable<(string Id, ulong Address, string Model)> MissingBatteries()
     {
         foreach (var pair in entries)
         {
             var item = pair.Value;
+            var model = InputIdentity.WirelessKeyboard(item.Name);
             if (item.LowEnergy && !item.Ambiguous && item.Level == null && item.Address != null &&
-                InputIdentity.WirelessKeyboard(item.Name) == "AULA S98" &&
+                model is "AULA S98" or "AULA S100" &&
                 (item.Categories | item.Functions) is InputFunctions.None or InputFunctions.Keyboard &&
                 Convert.ToUInt64(item.Address,16) is ulong address && address != 0)
-                yield return (pair.Key, address);
+                yield return (pair.Key, address, model);
         }
     }
 
