@@ -552,11 +552,35 @@ static partial class DeviceReader
     private static bool IsConnected(uint node) =>
         CM_Get_DevNode_Status(out uint status, out _, node, 0) == 0 && (status & 0x02000000) == 0;
 
-    private static string BluetoothId(uint node, string fallback)
+    // Some Battery Service nodes have no container of their own. Join only the
+    // standard 180F service to its actual BLE parent, never by friendly name.
+    private static readonly System.Text.RegularExpressions.Regex BatteryServiceNode = new(
+        @"\ABTHLEDEVICE\\\{0000180F-0000-1000-8000-00805F9B34FB\}_DEV_(?:VID&[0-9A-F]{6}_PID&[0-9A-F]{4}_REV&[0-9A-F]{4}_)?([0-9A-F]{12})\\[^\\]+\z",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    internal static string BluetoothKey(string nodeId, Guid container,
+        Func<(string Id,Guid Container)?> parent)
     {
-        var id = Container(node);
-        return id != Guid.Empty && id != SystemContainer ? $"bluetooth:{id}" : fallback;
+        if (container != Guid.Empty && container != SystemContainer) return $"bluetooth:{container}";
+        var service = BatteryServiceNode.Match(nodeId);
+        if (!service.Success || service.Groups[1].Value == "000000000000" ||
+            parent() is not { } device || device.Container == SystemContainer ||
+            !device.Id.StartsWith(@"BTHLE\DEV_" + service.Groups[1].Value + "\\",StringComparison.OrdinalIgnoreCase))
+            return nodeId;
+        return device.Container == Guid.Empty ? device.Id : $"bluetooth:{device.Container}";
     }
+
+    private static string BluetoothId(uint node, string fallback) =>
+        BluetoothKey(fallback,Container(node),() =>
+        {
+            if (CM_Get_Parent(out var parent,node,0) != 0 || !IsConnected(parent) ||
+                !CM_Get_Device_IDW(parent,out var id)) return null;
+            Guid container = Container(parent);
+            if (CM_Get_Parent(out var current,node,0) != 0 || current != parent ||
+                !CM_Get_Device_IDW(node,out var after) || !after.Equals(fallback,StringComparison.OrdinalIgnoreCase))
+                return null;
+            return (id,container);
+        });
 
     private static bool IsBluetooth(string id) =>
         id.StartsWith("BTHLE\\", StringComparison.OrdinalIgnoreCase) ||

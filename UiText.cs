@@ -89,6 +89,10 @@ readonly record struct UiText(bool English)
                 value += English ? " · Fn+B on AULA S98 · Bluetooth on S100" :
                     " · 若为狼蛛 S98，按 Fn+B 看电量灯。若为 S100，可用蓝牙查看电量";
         }
+        if (device is {Kind:DeviceKind.Keyboard,Connection:Connection.Receiver,ShowReceiver:true,Percent:null}
+            && last == null && UsbProfiles.HardwareId(device.Id) == "25A7:FA70")
+            value += English ? " · If your keyboard supports Bluetooth, try it for battery readings" :
+                " · 若键盘支持蓝牙，可切换到蓝牙尝试读取电量";
         if (device is {Kind:DeviceKind.Earbuds,Name:"AULA G7",Connection:Connection.Receiver,
                 ShowReceiver:true,Percent:null} && last == null)
             value += English ? " · No battery reading. A slow red blink means low battery" :

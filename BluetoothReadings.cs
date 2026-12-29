@@ -102,10 +102,15 @@ sealed class BluetoothReadings
             // A macro interface may enumerate before the mouse. Prefer an unambiguous
             // Windows category, then a single function, then a matching product hint.
             var functions = item.Categories != InputFunctions.None ? item.Categories : item.Functions;
+            // Multiple vendors use this pairing name. It identifies a keyboard
+            // function, not a model, receiver or vendor command.
+            bool kb = item.LowEnergy && item.Address != null && item.Address != "000000000000" &&
+                item.Name.Trim().Equals("BT5.0 KB",StringComparison.OrdinalIgnoreCase);
             DeviceKind? kind = functions switch
             {
                 InputFunctions.Mouse => DeviceKind.Mouse,
                 InputFunctions.Keyboard => DeviceKind.Keyboard,
+                _ when kb => DeviceKind.Keyboard,
                 InputFunctions.Mouse | InputFunctions.Keyboard => InputIdentity.NamedKind(item.Name),
                 _ => BluetoothBatteryService.IsAudio(BluetoothBatteryService.Model(item.Name)) ? DeviceKind.Earbuds :
                     InputIdentity.BluetoothKeyboard(item.Name) != null ? DeviceKind.Keyboard : null

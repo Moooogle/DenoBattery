@@ -15,6 +15,11 @@
 - [GS3101T-PRO](https://github.com/wushuai0802/myfinder-device-battery/issues/4028) 与[狼途 T87](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 同用 `0C45:FEFE`，要求九集合及两个控制接口产品名一致。仅对匹配的 GS3101T-PRO 按[高斯驱动](https://ganss.driveall.cn/assets/layout-classic-ExAYBiru.js)的 GET_DEVICE_INFO 读取 FF60 双页，在两页回显正确、设备标识为 0C45:8009、模式为 2 且电量为 1–100 时采信。设备标识和模式为保守筛选条件，尚无该型号实机原始应答验证。T87 从 1.2.19 起使用上文的独立匹配条件。
 - [K600S 采样](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5066#issuecomment-8018537553)中 557 次读取的报告 06 不变，不能据此推断电量。[狼途 L98](https://github.com/wushuai0802/myfinder-device-battery/issues/4100) 与狼蛛 S98 也有相同的六集合，不能据此区分型号或套用电量命令。
 
+## 蓝牙键盘与共享接收器
+
+- [BatteryTray 的 K618 测试](https://github.com/gabrielhxcx/BatteryTray#teclado-k618-só-no-modo-bt1)和 [BatteryBar 的接收器处理](https://github.com/serpa18/BatteryBar/blob/main/Sources/HID/KnownReceiverDriver.swift)提供了一种替代方案。部分使用 25A7:FA70 的键盘在低功耗蓝牙下提供电量，配对名称为 BT5.0 KB。[RKG68 实测](https://github.com/borosf/rkg68-battery#why-usb-c-only)是反例。此名称也可能出现在[其他接收器对应的键盘](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/akko_keyboard_receiver.md)上。不能仅据名称确认型号，不能把蓝牙值赋给 USB 接收器。
+- 参照 [Voltray](https://github.com/Octaz08/Voltray/blob/89f27642414e3e099550e0b00dc848a13b5cb1e8/app/src/bluetooth.rs) 和 [Volt](https://github.com/Comasss/volt/blob/ecb5db1391ae5f68cd7f056d5ad356c601079619/src-tauri/src/providers/bluetooth.rs) 的 Windows 电量属性与设备归属处理。电乃只在标准 180F 服务缺少独立容器时，按物理父设备和完整蓝牙地址交叉核对。仅在类别缺失或键鼠功能并存时用完整名称 BT5.0 KB 辅助分类。此名称不触发任何设备查询。用模拟节点覆盖同名双设备、反向枚举、真实零值、错误服务与地址错配，尚无电乃实机验证。
+
 ## 1.2.19 接收器与蓝牙验证记录
 
 - [狼途 T87 接口](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 与[原厂驱动](https://langtu.driveall.cn/assets/layout-classic-QUpyWhzQ.js)对照，仅接受 0C45:FEFE 九集合、两个控制接口名称均为 Langtu T87-2.4G、其他名称无冲突、MI_03 FF60 双向无编号 33 字节。按原厂 GET_DEVICE_INFO 读取两个 24 字节数据页。第一页面的 0C45:8006 和模式 2 为保守过滤条件，第二页地址及结束标记也要一致。已模拟错配、缺页、错页和无效电量，缺少该型号的实机回复。0C45:8006 也用于其他键盘。

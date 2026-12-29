@@ -421,5 +421,58 @@ static partial class UsbChecks
         macroBt.Observe("k","f1",DeviceKind.Mouse,"",null);
         macroBt.Observe("k","f2",DeviceKind.Keyboard,"",null);
         check(macroBt.MissingBatteries().Single().Address==10,"Windows 确认键盘类别的狼蛛蓝牙设备不因额外鼠标集合漏查标准服务");
+        CheckBleKeyboardNodes(check);
+    }
+
+    static void CheckBleKeyboardNodes(Action<bool,string> check)
+    {
+        const string root = @"BTHLE\DEV_000000000021\fixture";
+        const string service = @"BTHLEDEVICE\{0000180F-0000-1000-8000-00805F9B34FB}_DEV_VID&020001_PID&0001_REV&0001_000000000021\fixture";
+        var container = Guid.NewGuid();
+        string key = "bluetooth:" + container;
+        string other = root.Replace("0021","0022");
+        string Resolve(string path) => DeviceReader.BluetoothKey(path,Guid.Empty,()=>(root,container));
+        check(Resolve(service)==key && DeviceReader.BluetoothKey(service,Guid.Empty,()=>(root,Guid.Empty))==root &&
+            DeviceReader.BluetoothKey(service,container,()=>throw new Exception())==key &&
+            DeviceReader.BluetoothKey(service,Guid.Empty,()=>(other,container))==service &&
+            DeviceReader.BluetoothKey(service,Guid.Empty,()=>null)==service,
+            "蓝牙电池服务缺容器时要求物理父节点地址一致，已有容器不跨设备回填");
+        check(new[]{service.Replace("180F","1812"),service.Replace("0021","0000"),
+            service.Replace("0021","0022"),service.Replace("fixture",@"fixture\000000000021"),
+            service.Replace("BTHLEDEVICE","USB")}.All(id=>Resolve(id)==id),
+            "非电池服务、错地址、空地址和混入其他节点的后缀不能关联电量");
+        foreach (bool reverse in new[]{false,true})
+        {
+            var scan = new BluetoothReadings();
+            void Service() => scan.Observe(Resolve(service),service,null,"",0);
+            if (reverse) Service();
+            scan.Observe(key,root,DeviceKind.Mouse,"BT5.0 KB",null);
+            scan.Observe(key,root,DeviceKind.Keyboard,"BT5.0 KB",null);
+            if (!reverse) Service();
+            scan.Observe("other",other,null,"BT5.0 KB",63);
+            scan.Observe("custom",root.Replace("0021","0023"),null,"BT5.0 KB Alice",80);
+            scan.Observe("blank",root.Replace("0021","0024"),null,"BT5.0 KB",null);
+            List<BatteryDevice> rows = [InputIdentity.BuiltIn];
+            scan.Apply(rows);
+            var report = FeedbackReport.Build(rows.ToArray(),[]);
+            check(rows.Count==3 && rows.Single(d=>d.Id=="other") is {Kind:DeviceKind.Keyboard,Percent:63} &&
+                WidgetState.From(rows.ToArray(),[]).Rows[1] is {Kind:DeviceKind.Keyboard,Percent:0} &&
+                !scan.MissingBatteries().Any() && !report.Contains("BT5.0 KB") && !report.Contains("fixture") &&
+                !report.Contains("Alice") && !report.Contains("000000000021") && !report.Contains(container.ToString()),
+                "同名蓝牙键盘按父设备合并，保留零值，不按别名发命令或泄露地址，反向枚举="+reverse);
+        }
+        var mouseOnly = new BluetoothReadings();
+        mouseOnly.Observe("mouse",root,DeviceKind.Mouse,"BT5.0 KB",41,true);
+        var mouseRows = new List<BatteryDevice>();
+        mouseOnly.Apply(mouseRows);
+        check(mouseRows is [{Kind:DeviceKind.Mouse,Percent:41}],"明确的系统鼠标类别优先于通用蓝牙名称");
+        var receiver = new BatteryDevice(@"usb:USB\VID_25A7&PID_FA70\fixture","",DeviceKind.Keyboard,null,
+            Connection.Receiver,ShowReceiver:true);
+        var zh=UiText.For(Language.Chinese);
+        check(zh.Description(receiver).Contains("若键盘支持蓝牙") &&
+            UiText.For(Language.English).Description(receiver).Contains("Bluetooth") &&
+            !zh.Description(receiver,25).Contains("蓝牙") && !zh.Description(receiver with {Percent=0}).Contains("蓝牙") &&
+            !zh.Description(receiver with {Id="other"}).Contains("蓝牙"),
+            "FA70 仅在无读数且无历史值时提示可选蓝牙路径，不把其他接收器当作同型号");
     }
 }
