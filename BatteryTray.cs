@@ -13,6 +13,7 @@ sealed class BatteryTray : IDisposable
     private const uint ReadComplete = 0x8002;
     private const uint ShowStatus = 0x8003;
     private const uint ReceiverUpdate = 0x8004;
+    private const uint VerifyHeartbeat = 0x8005;
     private const uint RefreshTimer = 1;
     private const uint WmTimer = 0x0113;
     private const uint WmClose = 0x0010;
@@ -49,7 +50,7 @@ sealed class BatteryTray : IDisposable
     private string[] lastTrace = ["scan pending"];
     private nint window;
     private string? renderedTip;
-    private bool menuOpen;
+    private volatile bool menuOpen;
     private long menuClosedAt = -1000;
 #if NETFRAMEWORK
     private UpdateWindow? updates;
@@ -164,6 +165,7 @@ sealed class BatteryTray : IDisposable
         widget.Show();
         if (!demo) DeviceReader.NotificationReady = () => PostMessageW(window,ReceiverUpdate,0,0);
         LaunchDiagnostics.Stage = LaunchStage.Running;
+        if (!demo) VerificationQueue.Current?.Run(() => !menuOpen && PostMessageW(window,VerifyHeartbeat,0,0));
         if (!demo && !LoginStartup.Configure())
             StartupError();
         Render();
@@ -196,6 +198,9 @@ sealed class BatteryTray : IDisposable
 
         switch (message)
         {
+            case VerifyHeartbeat:
+                VerificationQueue.Current?.Ack();
+                return 0;
             case WmTimer:
                 if (wParam == RefreshTimer)
                 {
@@ -219,6 +224,7 @@ sealed class BatteryTray : IDisposable
                 return 0;
             case 0x0219 when wParam == 7: // DBT_DEVNODES_CHANGED
             case 0x0218 when wParam is 7 or 18: // resume from sleep
+                if (message==0x0218) VerificationQueue.Current?.Pause();
                 if (!demo) SetTimer(handle, RetryTimer, 750, 0);
                 break;
             case ReceiverUpdate:
@@ -247,6 +253,7 @@ sealed class BatteryTray : IDisposable
                 DestroyWindow(handle);
                 return 0;
             case WmDestroy:
+                VerificationQueue.Current?.Stop();
                 DeviceReader.NotificationReady = null;
                 DeviceReader.RetainNotifications([]);
                 widget.Dispose();
@@ -294,7 +301,9 @@ sealed class BatteryTray : IDisposable
         long now = DesktopRuntime.Milliseconds;
         ReceiverCache.RestoreOrSave(raw, history, now);
         var next = history.Merge(raw, now);
-        ApplyReadings(next);
+        var displayed=ApplyReadings(next);
+        if (task.Status==TaskStatus.RanToCompletion && VerificationQueue.Current is { } checks)
+            checks.Scan(raw,displayed.Rows,now,DateTime.UtcNow);
         bool retry = task.Status != TaskStatus.RanToCompletion || next.Any(d => d.Age != ReadingAge.Current ||
             (d.Connection == Connection.Receiver && d.Percent == null));
         misses = retry ? Math.Min(misses + 1, 3) : 0;
@@ -310,7 +319,7 @@ sealed class BatteryTray : IDisposable
         }
     }
 
-    private void ApplyReadings(BatteryDevice[] next)
+    private WidgetState ApplyReadings(BatteryDevice[] next)
     {
         var previous = devices;
         devices = next
@@ -318,8 +327,10 @@ sealed class BatteryTray : IDisposable
             .OrderBy(device => device.Kind)
             .ThenBy(device => device.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
-        widget.Update(WidgetState.From(devices, previous));
+        var displayed=WidgetState.From(devices, previous);
+        widget.Update(displayed);
         Render();
+        return displayed;
     }
 
     private void Render()

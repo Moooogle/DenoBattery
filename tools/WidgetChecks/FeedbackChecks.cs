@@ -7,6 +7,7 @@ static class FeedbackChecks
 {
     public static void Run(Action<bool,string> check)
     {
+        VerificationChecks.Run(check);
         var devices = new BatteryDevice[] {
             new(@"USB\VID_1532&PID_00B6\secret-serial", "Razer DeathAdder V3 Pro", DeviceKind.Mouse, null, Connection.Usb),
             new("bluetooth:1234-abcd", "Alice's keyboard", DeviceKind.Keyboard, 0),

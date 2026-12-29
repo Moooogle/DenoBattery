@@ -15,6 +15,8 @@ sealed class FeedbackReport
     [DataMember(Name = "category")] public string Category { get; private set; } = "";
     [DataMember(Name = "message")] public string Message { get; private set; } = "";
     [DataMember(Name = "diagnostics")] public string Diagnostics { get; private set; } = "";
+    [DataMember(Name = "verification",EmitDefaultValue=false)] internal CheckRequest? Verification;
+    internal string? Ticket { get; private set; }
     internal bool HasDetails => Message.Any(c => !char.IsWhiteSpace(c) && !char.IsControl(c) &&
         char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format) || Diagnostics.Length != 0;
 
@@ -23,12 +25,17 @@ sealed class FeedbackReport
     internal sealed class Draft(Func<(BatteryDevice[] Devices, string[] Trace)> latest)
     {
         public string Preview { get; private set; } = "";
+        private BatteryDevice[]? frozen;
+        internal CheckTarget[] Targets(int category,UiText ui) =>
+            CheckTarget.Options(category,category==3 ? [] : frozen ?? latest().Devices,ui);
         public void Include(bool consent)
         {
             Preview = "";
+            frozen = null;
             if (!consent) return;
             var (devices, trace) = latest();
             Preview = Build(devices, trace);
+            frozen = devices.ToArray();
         }
 
         public FeedbackReport Create(int category, string message) =>
@@ -169,9 +176,10 @@ sealed class FeedbackReport
 
     // Probe without sending user data. Once POST starts the issue may exist even
     // if the response is lost, so do not retry the report through the other host.
-    private static async Task<string> SelectHost(HttpClient client)
+    internal static async Task<string> SelectHost(HttpClient client,CancellationToken token=default)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
         try
         {
             using var check = await client.GetAsync(Worker + "/health", timeout.Token);
@@ -187,6 +195,7 @@ sealed class FeedbackReport
 
     public async Task<string> Send(HttpClient client)
     {
+        Ticket = null;
         if (!HasDetails) return "empty";
         string host = await SelectHost(client);
         using var content = new ByteArrayContent(Serialize());
@@ -196,6 +205,11 @@ sealed class FeedbackReport
         if (reply.StatusCode == HttpStatusCode.ServiceUnavailable) return "offline";
         if (reply.StatusCode != HttpStatusCode.Created) return "failed";
         string number = await reply.Content.ReadAsStringAsync();
+        if (Verification!=null && reply.Headers.TryGetValues("X-Deno-Check",out var tickets))
+        {
+            var values=tickets.ToArray();
+            if (values.Length==1 && CheckJob.TicketValid(values[0])) Ticket=values[0];
+        }
         return Regex.IsMatch(number, @"\A[1-9][0-9]{0,9}\z") ? "#" + number : "failed";
     }
 }

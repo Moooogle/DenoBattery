@@ -118,6 +118,7 @@ static class Program
         }
         LaunchDiagnostics.Stage = LaunchStage.Graphics;
 #if NETFRAMEWORK
+        if (!args.Contains("--demo",StringComparer.Ordinal)) VerificationQueue.Start();
         LaunchDiagnostics.CheckFiles(AppDomain.CurrentDomain.BaseDirectory);
 #endif
         return RunTray(args.Contains("--demo", StringComparer.Ordinal));

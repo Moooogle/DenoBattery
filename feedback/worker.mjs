@@ -1,4 +1,5 @@
 // Do not log request bodies, client addresses, or upstream responses.
+import {enroll,validResult,verify} from "./verification.mjs";
 const categories = new Map([
   ["identity", "设备识别异常"], ["missing", "无法读取电量"], ["level", "电量不准确"],
   ["crash", "程序异常"], ["other", "建议与其他问题"]
@@ -63,9 +64,13 @@ export async function handle(req, env, upstream = (url, init) => fetch(url, init
   if (!env.GITHUB_TOKEN || !/^[1-9][0-9]+$/.test(env.REPOSITORY_ID || "")) return response(503, "offline");
   const sender = req.headers.get("CF-Connecting-IP") || "local";
   if (!(await env.SENDER.limit({key:sender})).success) return response(429);
-  let payload;
-  try { payload = issue(await readBody(req)); } catch { return response(400); }
-  if (!payload) return response(400);
+  let data;
+  try { data = await readBody(req); } catch { return response(400); }
+  const followup = validResult(data);
+  const consent = data?.verification ? await enroll(data) : null;
+  const payload = followup ? null : issue(consent?.report ?? data);
+  if (!followup && !payload) return response(400);
+  if (consent) payload.body = consent.marker + payload.body;
   if (!(await env.TOTAL.limit({key:"issues"})).success) return response(429);
   const headers = {Authorization:"Bearer " + env.GITHUB_TOKEN, "User-Agent":"Deno-Feedback",
     Accept:"application/vnd.github+json", "Content-Type":"application/json"};
@@ -82,12 +87,16 @@ export async function handle(req, env, upstream = (url, init) => fetch(url, init
   if (!repo) return response(502, "read-format");
   if (String(repo.id) !== env.REPOSITORY_ID || repo.private !== true || !repo.has_issues ||
       repo.archived || "/repos/" + repo.full_name !== repoPath) return response(503, "repository-guard");
+  if (followup) return verify(data,github,repoPath,response,githubFailure);
   let result;
   try { result = await github(repoPath + "/issues", {method:"POST", body:JSON.stringify(payload)}); }
   catch { return response(502, "write-network"); }
   if (result.status !== 201) return githubFailure("write", result);
   const {number} = await result.json().catch(() => ({}));
-  return Number.isSafeInteger(number) && number > 0 ? response(201, String(number)) : response(502, "write-format");
+  if (!Number.isSafeInteger(number) || number<=0) return response(502, "write-format");
+  const receipt = response(201,String(number));
+  if (consent) receipt.headers.set("X-Deno-Check",consent.ticket);
+  return receipt;
 }
 export default {async fetch(req, env) {
   try { return await handle(req, env); } catch { return response(502, "gateway"); }

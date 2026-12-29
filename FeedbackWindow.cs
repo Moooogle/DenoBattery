@@ -19,7 +19,8 @@ internal static class FeedbackWindow
             ForeColor = Color.FromArgb(51,46,68), FormBorderStyle = FormBorderStyle.FixedDialog,
             AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96,96),
             MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen,
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ClientSize = new Size(484,565)
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), ClientSize = new Size(492,686),
+            AutoScroll = true
         };
         var accent = Color.FromArgb(100,74,174);
         Label LabelAt(string label, int y, int h) => new() {
@@ -53,24 +54,83 @@ internal static class FeedbackWindow
             ScrollBars = ScrollBars.Vertical, WordWrap = true, BackColor = Color.FromArgb(248,246,253),
             Text = notice, TabIndex = 3, AccessibleName = T("诊断预览", "Diagnostic preview")
         };
-        var privacy = LabelAt(T("点击发送后，所选内容经 Cloudflare 提交到电乃的私有 GitHub 仓库。补充说明会原样发送，请勿填写个人信息。",
-            "Send shares your selection via Cloudflare with Deno’s private GitHub repository. Keep personal details out of your message."), 391, 58);
+        var checks = VerificationQueue.Current;
+        var verify = new CheckBox {
+            Text=T("同意更新后自动回传一次验证结果","Share one automatic check after updating"),
+            Checked=false,Enabled=checks!=null,Left=22,Top=389,AutoSize=true,TabIndex=4
+        };
+        var target = new ComboBox {
+            Left=22,Top=419,Width=440,DropDownStyle=ComboBoxStyle.DropDownList,Enabled=false,
+            AccessibleName=T("验证对象","Device to check"),TabIndex=5
+        };
+        var manage = new LinkLabel { Left=315,Top=23,Width=150,Height=28,TabIndex=10,
+            TextAlign=ContentAlignment.MiddleRight,Text=T("撤销待回传授权","Cancel a check"),
+            Visible=checks?.Numbers.Length>0 };
+        var status = LabelAt("", 582, 46);
+        string? receipt = null;
+        using var pending = new ContextMenuStrip();
+        manage.LinkClicked += (_,_) => {
+            if (checks==null) return;
+            pending.Items.Clear();
+            foreach (long id in checks.Numbers)
+            {
+                pending.Items.Add(T($"撤销反馈 #{id} 的回传",$"Cancel check for #{id}"),null,(_,_)=>{
+                    bool stopped=checks.Cancel(id);
+                    if (stopped && receipt=="#"+id) verify.Checked=false;
+                    status.Text=stopped ? T($"已停止 #{id} 的后续回传。",$"Further sharing stopped for #{id}.") :
+                        T("撤销失败，请稍后重试。","Could not cancel. Try again.");
+                    manage.Visible=checks.Numbers.Length!=0;
+                });
+            }
+            manage.Visible=pending.Items.Count>0;
+            if (manage.Visible) pending.Show(manage,0,manage.Height);
+        };
+        var policy=LabelAt(T("仅限本单，30 天内有效。回传前可在此撤销。只回传反馈编号、版本、对象类别和检测状态，不传设备标识、具体电量或日志。断网后会重试。",
+            "For this report only, up to 30 days. Cancel here before delivery. Shares report number, versions, category and status. No device ID, levels or logs. Retries offline."),458,64);
+        var privacy = LabelAt(T("所选内容经 Cloudflare 存入电乃的私有 GitHub 仓库。请勿在说明中填写个人信息。",
+            "Selected data goes via Cloudflare to Deno’s private GitHub repository. Do not enter personal information."), 526, 54);
         privacy.ForeColor = Color.FromArgb(91,84,110);
-        var status = LabelAt("", 453, 46);
+        policy.ForeColor=privacy.ForeColor;
         status.ForeColor = accent;
         status.AccessibleRole = AccessibleRole.StatusBar;
-        var copy = new Button { Text = T("复制反馈", "Copy report"), Left = 22, Top = 504, Width = 132, Height = 38, TabIndex = 4 };
-        var close = new Button { Text = T("关闭", "Close"), Left = 218, Top = 504, Width = 98, Height = 38,
-            DialogResult = DialogResult.Cancel, TabIndex = 6 };
+        var copy = new Button { Text = T("复制反馈", "Copy report"), Left = 22, Top = 630, Width = 132, Height = 38, TabIndex = 6 };
+        var close = new Button { Text = T("关闭", "Close"), Left = 218, Top = 630, Width = 98, Height = 38,
+            DialogResult = DialogResult.Cancel, TabIndex = 8 };
         var submit = new Button {
-            Text = T("发送反馈", "Send report"), Left = 326, Top = 504, Width = 136, Height = 38, TabIndex = 5,
+            Text = T("发送反馈", "Send report"), Left = 326, Top = 630, Width = 136, Height = 38, TabIndex = 7,
             BackColor = accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat
+        };
+        void ResetTarget()
+        {
+            target.Items.Clear();
+            target.Enabled=verify.Checked;
+            if (verify.Checked)
+            {
+                target.Items.AddRange(draft.Targets(category.SelectedIndex,ui));
+                if (category.SelectedIndex==3) target.SelectedIndex=0;
+            }
+            else
+            {
+                target.Items.Add(T("默认关闭 · 仅发送本次反馈","Off by default · Send this report only"));
+                target.SelectedIndex=0;
+            }
+        }
+        ResetTarget();
+        verify.CheckedChanged += (_,_) => {
+            ResetTarget();
+            status.Text=verify.Checked && target.SelectedIndex<0 ?
+                T("请选择要验证的设备。","Choose a device to check.") : "";
+        };
+        category.SelectedIndexChanged += (_,_) => {
+            verify.Checked=false;
+            verify.Enabled=checks!=null && category.SelectedIndex!=4;
         };
         include.CheckedChanged += (_,_) => {
             status.Text = "";
             try
             {
                 draft.Include(include.Checked);
+                if (verify.Checked) ResetTarget();
                 report.Text = include.Checked ? draft.Preview : notice;
                 submit.Text = include.Checked ? T("发送并附诊断", "Send with info") : T("发送反馈", "Send report");
             }
@@ -81,7 +141,6 @@ internal static class FeedbackWindow
             }
         };
         FeedbackReport Current() => draft.Create(category.SelectedIndex, message.Text);
-        string? receipt = null;
         copy.Click += (_,_) => {
             var data = Current();
             try
@@ -104,7 +163,16 @@ internal static class FeedbackWindow
                 message.Focus();
                 return;
             }
+            var selected=verify.Checked ? target.SelectedItem as CheckTarget : null;
+            if (verify.Checked && selected==null)
+            {
+                status.Text=T("请选择要验证的设备，或取消自动回传。","Select a device or turn off the check.");
+                target.Focus();
+                return;
+            }
+            if (selected!=null) data.Verification=new() {Target=selected.Target};
             sending = true;
+            target.Enabled=verify.Enabled=false;
             submit.Enabled = message.Enabled = category.Enabled = include.Enabled = close.Enabled = false;
             status.Text = T("正在发送…", "Sending…");
             string result;
@@ -124,10 +192,19 @@ internal static class FeedbackWindow
                 receipt = result;
                 copy.Text = T("复制编号", "Copy number");
                 status.Text = T($"谢谢，反馈已收到，编号 {result}。", $"Thank you. Report {result} received.");
+                if (selected!=null && checks!=null)
+                {
+                    bool saved=checks.Enroll(long.Parse(result.Substring(1)),data.Ticket,selected);
+                    status.Text+=saved ? T(" 已启用一次验证。"," One check enabled.") :
+                        T(" 未启用自动回传。"," Automatic check unavailable.");
+                    manage.Visible=checks.Numbers.Length>0;
+                }
                 close.Focus();
                 return;
             }
             submit.Enabled = message.Enabled = category.Enabled = include.Enabled = true;
+            verify.Enabled=checks!=null && category.SelectedIndex!=4;
+            target.Enabled=verify.Checked;
             status.Text = result switch {
                 "limit" => T("提交过于频繁，请稍后再试。", "Too many submissions. Please try again later."),
                 "offline" => T("反馈服务暂不可用，请复制反馈以便稍后提交。", "Service unavailable. Copy the report and try later."),
@@ -135,7 +212,12 @@ internal static class FeedbackWindow
             };
         };
         window.CancelButton = close;
-        window.Controls.AddRange([heading, category, prompt, message, include, report, privacy, status, copy, close, submit]);
+        window.Controls.AddRange([manage,heading,category,prompt,message,include,report,verify,target,policy,privacy,status,copy,close,submit]);
+        heading.Width=285;
+        window.Shown+=(_,_)=>{
+            int height=Screen.FromControl(window).WorkingArea.Height;
+            if (window.Height>height) { window.Height=height; window.Top=Screen.FromControl(window).WorkingArea.Top; }
+        };
         window.ShowDialog();
     }
 }

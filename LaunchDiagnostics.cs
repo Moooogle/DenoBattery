@@ -83,6 +83,7 @@ static class LaunchDiagnostics
     public static void Report(Exception error)
     {
         if (Interlocked.Exchange(ref reporting, 1) != 0) return;
+        try { VerificationQueue.Current?.AppEvent("crash",DateTime.UtcNow); } catch (Exception) { }
         var ui = UiText.For(Language);
         bool en = ui.English;
         var cause = error.GetBaseException();
