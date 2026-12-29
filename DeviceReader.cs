@@ -112,7 +112,7 @@ static partial class DeviceReader
                 if (parent == null) continue;
                 if (id == "35BB:A009") scan.Shared.Add((id,parent,port));
                 if (shared) scan.Shared.Add((id,parent,port with { Product = ProductName(inspect) }));
-                if (BatterySource(inspect,port) is int type) scan.Standard.Add((id,parent,port,type));
+                foreach (int type in BatterySources(inspect,port)) scan.Standard.Add((id,parent,port,type));
                 continue;
             }
             // Keep the connection-only fallback if the mouse collection cannot
@@ -120,7 +120,7 @@ static partial class DeviceReader
             if (parent == null && (UsbProfiles.RazerModel(code) != null || code is "24AE:1462" or "7768:642C" or "20BC:5174" or "3554:FA09" or "41E4:2201" or "258A:0138" or "0B05:1ACE"
                 or "2717:50A8" or "2717:50A9" or "258A:010C" or "32C2:0018" or "3554:FB35" or "3554:FB36"
                 or "249A:5C2F" or "248D:5B5F" or "A8A5:2255" or "1395:0303" or "1395:0101" or "1D57:FA65"
-                or "05AC:024F" or "0C45:FEFE" or "088D:052F" or "32C2:0027"))
+                or "05AC:024F" or "0C45:FEFE" or "088D:052F" or "32C2:0027" or "1EA7:0066"))
             {
                 diagnostic($"{id}  接口不匹配或不唯一 / skipped");
                 continue;
@@ -131,8 +131,9 @@ static partial class DeviceReader
                 collection = collection with { RadioRevision = SonixRevision(inspect) };
             if (code == "3554:FA09" && model == "2.4" && collection.Is(0xff02,2))
                 collection = collection with { B98Receiver = IsB98(inspect) };
-            if ((code is "2717:50A8" or "2717:50A9" or "258A:010C" or "0C45:FEFE") && BatterySource(inspect,collection) is int source)
-                scan.Standard.Add((code,parent!,collection,source));
+            if (code is "2717:50A8" or "2717:50A9" or "258A:010C" or "0C45:FEFE" or "1EA7:0066")
+                foreach (int source in BatterySources(inspect,collection))
+                    scan.Standard.Add((code,parent!,collection,source));
             scan.Ports.Add((code, parent ?? path, collection));
         }
 
@@ -210,7 +211,7 @@ static partial class DeviceReader
         }
         // A descriptor can advertise a battery value that never answers.
         // Keep the validated vendor path as a fallback on that same parent.
-        foreach (var group in standard.Where(x => x.Code != "0C45:FEFE").GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in standard.Where(x => x.Code is not ("0C45:FEFE" or "1EA7:0066")).GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             if (!candidates.TryGetValue("usb:" + group.Key,out var input)) continue;
             var fields = group.Select(x => (x.Port,x.Type)).ToArray();
@@ -227,6 +228,13 @@ static partial class DeviceReader
                 StandardTarget(code,input,fields.Where(x => x.Type == InputReport)) is { } snapshot &&
                 layout.Any(p => p.Is(0xff01,0) && p.Path == snapshot.Port.Path))
                 fallbacks[target] = snapshot;
+            // The 7.1 receiver has a two-byte input and a 16-byte feature
+            // on the same consumer collection. Require separate battery caps.
+            if (code == "35BB:A009" && input.Connection == Connection.Receiver && !target.StandardInput &&
+                target.Port.Is(12,1) && target.Port.Feature == 16 && target.Port.Duplex(2) &&
+                StandardTarget(code,input,fields.Where(x => x.Type == InputReport)) is { } audioSnapshot &&
+                audioSnapshot.Port.Path == target.Port.Path)
+                fallbacks[target] = audioSnapshot;
         }
         foreach (var group in sharedPorts.Where(x => x.Code is "391D:1A37" or "3837:3033")
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
@@ -249,9 +257,52 @@ static partial class DeviceReader
         foreach (var group in ports.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             var collections = group.Select(x => x.Port).ToArray();
+            if (group.First().Code == "1EA7:0066")
+            {
+                string id = "usb:" + group.Key;
+                var keys = devices.FirstOrDefault(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase) &&
+                    d.Kind == DeviceKind.Keyboard);
+                if (keys != null || collections.Any(p => InputIdentity.NamedKind(p.Product)==DeviceKind.Keyboard))
+                {
+                    // A conflicting sibling must not donate a mouse level to a keyboard.
+                    if (collections.Any(p => p.Is(1,6)) &&
+                        !collections.Any(p => InputIdentity.NamedKind(p.Product)==DeviceKind.Mouse))
+                    {
+                        if (keys == null)
+                        {
+                            var model = collections.Any(p => InputIdentity.WirelessKeyboard(p.Product)=="aigo N18max")
+                                ? "aigo N18max" : "";
+                            keys = new(id,model,DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
+                            devices.Add(keys);
+                        }
+                        windowsSources.Add(new(group.Key,keys.Id,keys.Kind,collections));
+                        var fields = standard.Where(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase) &&
+                            x.Port.Is(1,6)).Select(x => (x.Port,x.Type));
+                        if (StandardTarget("1EA7:0066",keys,fields) is { } field) targets.Add(field);
+                    }
+                    else diagnostic("1EA7:0066  接口不匹配或不唯一 / skipped");
+                    continue;
+                }
+            }
             if (targets.Any(t => t.Profile.Protocol == BatteryProtocol.StandardHid &&
                 string.Equals(t.InputId,"usb:" + group.Key,StringComparison.OrdinalIgnoreCase))) continue;
             var target = UsbProfiles.Match(group.First().Code, collections);
+            if (target is {Code:"24AE:1462",Profile.Protocol:BatteryProtocol.Rapoo})
+                windowsSources.Add(new(group.Key,target.Port.Path,DeviceKind.Mouse,collections));
+            if (target is {Code:"1EA7:0066",Profile.Protocol:BatteryProtocol.Hs6209} &&
+                collections.Any(p => p.Is(1,2)))
+            {
+                var mouse = target.Reading(null);
+                var fields = standard.Where(x => x.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase) &&
+                    (x.Port.Path == target.Port.Path || x.Port.Is(1,2))).Select(x => (x.Port,x.Type));
+                if (StandardTarget(target.Code,mouse,fields) is { } primary)
+                {
+                    devices.Add(mouse);
+                    targets.Add(primary);
+                    fallbacks[primary] = target with { InputId=mouse.Id };
+                    continue;
+                }
+            }
             if (target?.Code == "0C45:FEFE" && target.Profile.Kind == DeviceKind.Keyboard)
             {
                 var receiver = target.Reading(null);

@@ -7,6 +7,19 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
     public const int LowLimit = 20;
     public static WidgetState Empty => From([], []);
 
+    static int RowPriority(BatteryDevice d)
+    {
+        if (d.HasReading && d.Age == ReadingAge.Current) return 0;
+        if (d.HasReading && d.Age == ReadingAge.Recent) return 1;
+        if (d.Live && d.Connection != Connection.BuiltIn &&
+            (d.Online || d.ShowReceiver || d.Connection == Connection.Dongle)) return 2;
+        // A laptop's built-in row has no battery. Keep the external keyboard's
+        // explicitly labelled last reading only while its receiver is present.
+        if (d is {Kind:DeviceKind.Keyboard, Connection:Connection.Receiver, ShowReceiver:true}) return 3;
+        if (d.Connection == Connection.BuiltIn) return 4;
+        return d.Live ? 5 : 6;
+    }
+
     public static WidgetState From(BatteryDevice[] devices, BatteryDevice[] previous)
     {
         var rows = ((DeviceKind[])Enum.GetValues(typeof(DeviceKind)))
@@ -14,10 +27,7 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
             .Where(kind => kind != DeviceKind.Earbuds || devices.Any(d => d.Kind == kind &&
                 (d.Connection != Connection.Receiver || d.Percent.HasValue || d.ShowReceiver)))
             .Select(kind => devices.Where(d => d.Kind == kind)
-                .OrderBy(d => !d.Live).ThenBy(d => d.Percent ?? 101)
-                // A recognized external keyboard dongle has a useful status even
-                // on a laptop. A sleeping, unidentified receiver does not.
-                .ThenBy(d => !d.Online && d.Connection != Connection.Dongle && !d.ShowReceiver)
+                .OrderBy(RowPriority).ThenBy(d => d.Percent ?? 101)
                 .ThenBy(d => d.Connection == Connection.BuiltIn).ThenBy(d => !d.Online)
                 .ThenBy(d => d.Name.Length == 0).ThenBy(d => d.Id, StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault()

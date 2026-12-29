@@ -54,7 +54,12 @@ sealed class ReadingHistory
                     samples.Remove(d.Id);
                     result.Add(d);
                 }
-                else result.Add(last.Sample with { Age = Age(now - last.At) });
+                else result.Add(last.Sample with {
+                    Age = Age(now - last.At),
+                    // Presence comes from this scan, never from the cached reading.
+                    ShowReceiver = d.ShowReceiver,
+                    Connection = d.Connection == Connection.Receiver ? d.Connection : last.Sample.Connection
+                });
             }
             else result.Add(d);
         }
@@ -64,7 +69,7 @@ sealed class ReadingHistory
         {
             if (group.Key == DeviceKind.Earbuds || raw.Any(d => d.Kind == group.Key)) continue;
             var last = group.OrderByDescending(x => x.At).First();
-            result.Add(last.Sample with { Age = Age(now - last.At) });
+            result.Add(last.Sample with { Age = Age(now - last.At), ShowReceiver = false });
         }
         return result.ToArray();
     }

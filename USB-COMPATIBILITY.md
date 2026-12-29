@@ -20,6 +20,14 @@
 - [BatteryTray 的 K618 测试](https://github.com/gabrielhxcx/BatteryTray#teclado-k618-só-no-modo-bt1)和 [BatteryBar 的接收器处理](https://github.com/serpa18/BatteryBar/blob/main/Sources/HID/KnownReceiverDriver.swift)提供了一种替代方案。部分使用 25A7:FA70 的键盘在低功耗蓝牙下提供电量，配对名称为 BT5.0 KB。[RKG68 实测](https://github.com/borosf/rkg68-battery#why-usb-c-only)是反例。此名称也可能出现在[其他接收器对应的键盘](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/akko_keyboard_receiver.md)上。不能仅据名称确认型号，不能把蓝牙值赋给 USB 接收器。
 - 参照 [Voltray](https://github.com/Octaz08/Voltray/blob/89f27642414e3e099550e0b00dc848a13b5cb1e8/app/src/bluetooth.rs) 和 [Volt](https://github.com/Comasss/volt/blob/ecb5db1391ae5f68cd7f056d5ad356c601079619/src-tauri/src/providers/bluetooth.rs) 的 Windows 电量属性与设备归属处理。电乃只在标准 180F 服务缺少独立容器时，按物理父设备和完整蓝牙地址交叉核对。仅在类别缺失或键鼠功能并存时用完整名称 BT5.0 KB 辅助分类。此名称不触发任何设备查询。用模拟节点覆盖同名双设备、反向枚举、真实零值、错误服务与地址错配，尚无电乃实机验证。
 
+## 接收器补充验证（2026-12-29）
+
+- [爱国者 N18max 数字键盘](https://github.com/wushuai0802/myfinder-device-battery/issues/3582)和 [2.4G Mouse](https://github.com/wushuai0802/myfinder-device-battery/issues/3915)使用相同的 `1EA7:0066`、0200 版本和六个 HID 集合，两份记录都出现过鼠标 56%。按明确的键盘名称阻止鼠标查询，型号只在精确匹配时显示。启动键盘接口本身不能证明有独立键盘。鼠标先查已声明的标准电量。其他编号的固定值报告不能证明该鼠标返回的百分比准确或错误。
+- 对[雷柏 VT3 V2](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/890)保持匹配集合的只读句柄，减少每 30 秒只监听 5.5 秒造成的漏收。等待期间仅补查同一接收器的 Windows 电量。拔除设备即停止监听，单次检查仍有 5.5 秒上限。四条公开帧都是 100%，不同电量、间隔、错页和断连为离线对照。监听失败只保留错误类别。
+- 漫步者 G2 系列 `35BB:A009` 的 MI_03 仅在同一集合明确声明两种标准电量字段且 Feature 读取无值时，才补查唯一的输入快照。模拟描述符和系统属性验证了选择、冲突和零值处理，尚未证明具体固件提供这些数值。
+- 按 [USB-IF HID Power Devices §4.2.3–4.2.5](https://www.usb.org/sites/default/files/pdcv11.pdf#page=36)，`85:66` 剩余容量需要同报告、同集合的 `85:2C` 模式为 2 才按百分比使用。拒绝未知单位和越界，保留相对电量与标准强度的独立处理。
+- 笔记本仍检测到明确的外接键盘接收器时，保留标为上次读数的历史电量。拔出后回到内置键盘。另一台设备的本次有效值优先于旧值。历史值不计作当前电量。
+
 ## 1.2.19 接收器与蓝牙验证记录
 
 - [狼途 T87 接口](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 与[原厂驱动](https://langtu.driveall.cn/assets/layout-classic-QUpyWhzQ.js)对照，仅接受 0C45:FEFE 九集合、两个控制接口名称均为 Langtu T87-2.4G、其他名称无冲突、MI_03 FF60 双向无编号 33 字节。按原厂 GET_DEVICE_INFO 读取两个 24 字节数据页。第一页面的 0C45:8006 和模式 2 为保守过滤条件，第二页地址及结束标记也要一致。已模拟错配、缺页、错页和无效电量，缺少该型号的实机回复。0C45:8006 也用于其他键盘。

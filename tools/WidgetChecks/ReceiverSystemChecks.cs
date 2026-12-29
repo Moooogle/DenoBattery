@@ -5,6 +5,20 @@ static partial class UsbChecks
     static void ReceiverSystemChecks(Action<bool,string> check)
     {
         var relative = new DeviceReader.BatteryCaps { Page=0x85,Usage=0x64,Bits=8,Count=1,Absolute=1,Max=100 };
+        var remaining = relative with {Usage=0x66,Max=255,Report=6,Link=2};
+        var mode = remaining with {Usage=0x2c,Bits=2,Max=3};
+        check(remaining.HasMode(mode) && !remaining.HasMode(mode with {Link=1}) &&
+            !remaining.HasMode(mode with {Report=5}) && !remaining.HasMode(mode with {Count=2}) &&
+            !remaining.HasMode(mode with {Range=1}) && !remaining.HasMode(mode with {Bits=1}) &&
+            !remaining.HasMode(mode with {Max=1}) && !remaining.HasMode(mode with {Usage=0x2d}),
+            "剩余容量必须有同一报告和同一集合的独立容量模式字段");
+        check(Enumerable.Range(0,101).All(n=>remaining.Percent((uint)n,2)==n) &&
+            Enumerable.Range(101,155).All(n=>remaining.Percent((uint)n,2)==null) &&
+            (remaining with {Max=100}).Percent(56,2)==56 && remaining.Percent(128)==null,
+            "百分比容量按原值显示，原始 100 不误算为 39%，128 不误算为 50%");
+        check(new uint?[]{null,0,1,3,4,255}.All(m=>remaining.Percent(56,m)==null &&
+            (remaining with {Max=100}).Percent(56,m)==null),
+            "毫安时、毫瓦时、布尔状态、未知或缺失单位不转换为百分比");
         check(relative.Percent(0)==0 && relative.Percent(73)==73 && relative.Percent(101)==null &&
             (relative with {Max=255}).Percent(128)==null && (relative with {Usage=0x65}).Percent(87)==null &&
             (relative with {Count=2}).Percent(25)==null, "标准 HID 相对电量只接受明确的 0–100 单值，不缩放未知值");

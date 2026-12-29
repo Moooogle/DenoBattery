@@ -6,6 +6,10 @@ delegate Task<byte[]?> Exchange(byte[]? request, Func<byte[], bool> accept, int 
 
 static partial class UsbQueries
 {
+    // Report 07 carries the paired product ID in little-endian order.
+    internal static bool Vt3Status(byte[] b) => b.Length == 19 && b[0] == 7 && (b[1] & 15) <= 2 &&
+        b[7] is 1 or 2 or 3 && b[8] is >= 1 and <= 100 && b[13] == 0x62 && b[14] == 0x46;
+
     static byte[] Frame(int length, params byte[] bytes)
     {
         var frame = new byte[length];
@@ -139,10 +143,7 @@ static partial class UsbQueries
                 return r[6];
 
             case BatteryProtocol.Rapoo when d.Code == "24AE:1462":
-                // The receiver pushes report 07. The paired product ID is little-endian.
-                // Reject idle/empty reports and frames from a different paired mouse.
-                r = await Ask(null,b => b.Length == 19 && b[0] == 7 && (b[1] & 15) <= 2 &&
-                    b[7] is 1 or 2 or 3 && b[8] is >= 1 and <= 100 && b[13] == 0x62 && b[14] == 0x46,5500);
+                r = await Ask(null,Vt3Status,5500);
                 return r?[8];
 
             case BatteryProtocol.Rapoo:

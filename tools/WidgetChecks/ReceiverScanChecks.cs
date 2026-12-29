@@ -196,6 +196,21 @@ static partial class UsbChecks
         check(Scan(broken,os:77)[2] is {Percent:null,Connection:Connection.Dongle} && calls.Count==0,
             "A009 布局缺少一页时不借用 Windows 属性");
         var primaryAudio = Make(g271);
+        DeviceReader.ReceiverInventory DualAudio(bool duplicate=false)
+        {
+            var receiver = Make(g271);
+            var control = receiver.Shared.Last().Port;
+            receiver.Standard.Add((g271,Parent(g271),control,DeviceReader.FeatureReport));
+            receiver.Standard.Add((g271,Parent(g271),control,DeviceReader.InputReport));
+            if (duplicate) receiver.Standard.Add(receiver.Standard.Last());
+            return receiver;
+        }
+        check(Scan(DualAudio(),snapshotLevel:43,os:12)[2].Percent==43 &&
+            calls is [BatteryProtocol.StandardHid,BatteryProtocol.StandardHid] &&
+            Scan(DualAudio(),standard:0,snapshotLevel:43)[2].Percent==0 && calls is [BatteryProtocol.StandardHid] &&
+            Scan(DualAudio(),deferred:true,snapshotLevel:43,os:55)[2].Percent==null && calls.Count==1 &&
+            Scan(DualAudio(true),snapshotLevel:43,os:55)[2].Percent==55 && calls.Count==1,
+            "G2 同一集合声明两种标准电量时补查输入快照，保留零值并排除忙碌与重复描述符");
         primaryAudio.Standard.Add((g271,Parent(g271),primaryAudio.Shared.Last().Port,DeviceReader.FeatureReport));
         check(Scan(primaryAudio,standard:23,os:77)[2].Percent==23 && calls is [BatteryProtocol.StandardHid],
             "A009 标准字段优先于系统补查，耳机行不重复");
@@ -223,6 +238,51 @@ static partial class UsbChecks
             reportWithMouse.Contains("empty Keyboard") && !reportWithMouse.Contains("fixture"),
             "六集合鼠标只读 FFB5 状态，保留独立有线鼠标，不把触控和启动键盘接口当成额外键盘");
         var hsTarget = Target(hsComposite,six.Ports.Select(x=>x.Port).ToArray());
+        var standardMouse = Make(hsComposite);
+        var statusCollection = standardMouse.Ports.Single(x=>x.Port.Is(0xffb5,1));
+        standardMouse.Standard.Add((hsComposite,statusCollection.Parent,statusCollection.Port,DeviceReader.InputReport));
+        check(Scan(standardMouse,standard:0)[0] is { Kind:DeviceKind.Mouse, Percent:0 } &&
+            calls is [BatteryProtocol.StandardHid],
+            "鼠标控制集合明确声明标准电量时优先采用零值，不再请求厂商状态");
+        var failedStandard = Make(hsComposite);
+        failedStandard.Standard.AddRange(standardMouse.Standard);
+        check(Scan(failedStandard)[0].Percent==56 &&
+            calls is [BatteryProtocol.StandardHid,BatteryProtocol.Hs6209] &&
+            failedStandard.Devices.Count(d=>d.Kind==DeviceKind.Mouse)==1,
+            "标准字段无响应后才回退到已匹配的鼠标协议，不重复添加设备");
+        var idleStandard = Make(hsComposite);
+        idleStandard.Standard.AddRange(standardMouse.Standard);
+        check(Scan(idleStandard,deferred:true)[0].Percent==null && calls is [BatteryProtocol.StandardHid],
+            "标准电量忙碌时不同时操作同一鼠标接口");
+        var namedKeys = Make(hsComposite);
+        var firstKey = namedKeys.Ports.First(p=>p.Port.Is(1,6));
+        namedKeys.Ports[namedKeys.Ports.IndexOf(firstKey)] =
+            (hsComposite, firstKey.Parent, firstKey.Port with {Product="Wireless Keyboard"});
+        check(Scan(namedKeys,os:0)[1] is { Kind:DeviceKind.Keyboard,Percent:0 } && calls.Count==0 &&
+              !namedKeys.Devices.Any(d=>d.Kind==DeviceKind.Mouse),
+            "共享编号明确为无线键盘时只接受系统键盘零值，不发送鼠标查询");
+        var pad = InputChecks.Usb("aigo N18max",InputFunctions.Mouse|InputFunctions.Keyboard,Parent(hsComposite))!;
+        var padScan = Make(hsComposite);
+        padScan.Devices.Add(pad);
+        check(Scan(padScan,child:(p,parent,id)=>new(parent,id,p.Is(1,6)?68:56,null))[1]
+            is { Name:"aigo N18max",Kind:DeviceKind.Keyboard,Percent:68 } && calls.Count==0 &&
+            trace.Any(line=>line.Contains("WindowsHid")) &&
+            UsbProfiles.Match(hsComposite,six.Ports.Select(x=>x.Port with {Product="aigo N18max"}).ToArray())==null,
+            "N18max 数字键盘与鼠标共用六集合，父设备或产品名识别后排除鼠标查询及鼠标属性");
+        var padGroup = Make(hsComposite);
+        for(int i=0;i<padGroup.Ports.Count;i++)
+            padGroup.Ports[i] = (hsComposite,firstKey.Parent,padGroup.Ports[i].Port with {Product="aigo N18max"});
+        check(Scan(padGroup)[1] is {Name:"aigo N18max", Percent:null, ShowReceiver:true} && calls.Count==0 &&
+            FeedbackReport.Build(padGroup.Devices.ToArray(),trace.ToArray()).Contains("model=aigo N18max") &&
+            UsbProfiles.Match(hsComposite,six.Ports.Select(x=>x.Port with {Product="2.4G Mouse"}).ToArray())
+                is {Profile.Protocol:BatteryProtocol.Hs6209},
+            "同布局公开对照按准确名称区分数字键盘与鼠标，键盘无电量时只显示接收器");
+        var mixedHs = Make(hsComposite);
+        mixedHs.Ports.Add((hsComposite,firstKey.Parent,firstKey.Port with {Product="aigo N18max"}));
+        mixedHs.Ports.Add((hsComposite,firstKey.Parent,firstKey.Port with {Product="2.4G Mouse"}));
+        check(Scan(mixedHs,os:56)[1]==InputIdentity.BuiltIn && calls.Count==0 &&
+            InputIdentity.WirelessKeyboard("aigo N18max Plus")==null,
+            "产品名称冲突或仅为近似名称时不把共用编号的系统读数指派给数字键盘");
         var linkOnly = Session(hsTarget,_=>[Packet(8,0xb5,5,0x94,4,0,1,8),Packet(8,0xb5,0x67)]);
         check(!linkOnly.Any(d=>d.HasReading) && WidgetState.From([wiredMouse,..linkOnly],[]).Rows[0]==wiredMouse,
             "只有旧状态页和链路帧时不显示电量，不挤掉在线有线鼠标");
@@ -234,7 +294,46 @@ static partial class UsbChecks
 
         var vtLayout = Make(vt3).Ports.Select(t=>t.Port).ToArray();
         var vtTarget = Target(vt3,vtLayout);
+        var pendingRapoo = Make(vt3);
+        var rapooContainer = Guid.NewGuid();
+        DeviceReader.ReadReceivers(pendingRapoo,t=>Task.FromResult(new DeviceReader.PollResult([t.Reading(null)])),
+            _=>rapooContainer,(_,_)=>Task.FromResult<int?>(null),trace.Add,
+            port=>new(Parent(vt3),rapooContainer,port.Is(1,6)?11:64,null)).GetAwaiter().GetResult();
+        check(pendingRapoo.Devices.Single(d=>d.Kind==DeviceKind.Mouse).Percent==64 &&
+            trace.Any(l=>l.Contains("24AE:1462  WindowsHid  Mouse 64%")),
+            "VT3 等待首帧时只从同父同容器的鼠标和状态接口补查 Windows，排除宏键盘");
         var vtPort = vtTarget.Port;
+        var pushedMouse = new ReceiverNotifications(BatteryProtocol.Rapoo,vt3);
+        check(vtTarget.UseNotifications(true) && !vtTarget.UseNotifications(false) &&
+            !(vtTarget with { Code="24AE:1464" }).UseNotifications(true) &&
+            !new ReceiverNotifications(BatteryProtocol.Rapoo,"24AE:1464").Observe(status07,10_000),
+            "只为匹配的 VT3 V2 常驻只读监听，单次诊断和其他雷柏保留原路径");
+        foreach (var bad in new[]{(0,6),(1,3),(7,0),(8,0),(8,101),(13,0),(14,0)})
+        {
+            byte[] rejected = [..status07];
+            rejected[bad.Item1]=(byte)bad.Item2;
+            check(!pushedMouse.Observe(rejected,1000) && pushedMouse.Take(2000)==null,
+                $"雷柏监听拒绝错页、空值和未配对报文 {bad}");
+        }
+        check(pushedMouse.Observe(status07,10_000) && pushedMouse.Take(30_000)==100 &&
+            pushedMouse.Take(30_001)==null && !pushedMouse.Observe(status07,42_000) &&
+            pushedMouse.Take(60_000)==100 && pushedMouse.Observe(status07,140_000) && pushedMouse.Take(230_000)==null,
+            "雷柏在两轮扫描之间推送的电量可取一次，重复实报不刷屏，过期帧不沿用");
+        byte[] changed07 = [..status07];
+        changed07[8]=61;
+        check(!pushedMouse.Observe(status07[..18],235_000) && pushedMouse.Observe(status07,236_000) &&
+            pushedMouse.Observe(changed07,236_001) && pushedMouse.Take(236_002)==61,
+            "雷柏监听跳过短帧，电量变化及时通知并只交付最新值");
+        pushedMouse.Observe(status07,237_000);
+        check(pushedMouse.Take(237_001,out var liveEvidence)==100 &&
+            liveEvidence==new ProbeEvidence(ProbeReply.Notification,19) &&
+            pushedMouse.Take(237_002,out var waitEvidence)==null && waitEvidence.Issue==ProbeIssue.Waiting,
+            "监听只提交协议状态与报告长度，重复读取标为等待");
+        pushedMouse.Observe(status07,238_000);
+        pushedMouse.End(ProbeIssue.OpenFailed);
+        check(pushedMouse.Take(238_001,out var failedEvidence)==null &&
+            failedEvidence==new ProbeEvidence(Issue:ProbeIssue.OpenFailed),
+            "监听句柄中断后丢弃未取电量，保留脱敏故障类型，不误报为等待");
         check(vtLayout.Length==12 && vtPort.Interface(1) && vtPort.Is(0xff00,2) && vtTarget.Passive &&
             new byte[]{0xbb,0xb8,0xb9,0xba}.All(end=>Replay(vtTarget,(null,[..status07[..^1],end]))==100),
             "VT3 V2 十二集合仅监听 MI_01 的 FF00:0002，公开四帧均读到 100%");

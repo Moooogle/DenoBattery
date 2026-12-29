@@ -113,7 +113,7 @@ static class InputChecks
               UsbProfiles.Codes.Where(code => UsbProfiles.RazerModel(code) == null &&
                   code is not ("41E4:2201" or "249A:5C2F" or "A8A5:2255" or "248D:5B5F" or "1D57:FA65" or "32C2:0018"
                       or "2717:50A8" or "2717:50A9" or "3554:FB35" or "3554:FB36" or "32C2:0027"
-                      or "088D:052F")).All(code => Usb("Keyboard", Both,
+                      or "088D:052F" or "1EA7:0066")).All(code => Usb("Keyboard", Both,
                 @"USB\VID_" + code.Replace(":", "&PID_") + @"\device") == null),
             "已适配的设备走原协议，接收器和切换器不会额外显示成键鼠");
         check(Usb("Touchpad", Mouse) == null && Usb("Precision Trackpad", Mouse) == null &&
@@ -170,6 +170,25 @@ static class InputChecks
               WidgetState.From([builtin], []).Rows[0].Id.Length == 0,
             "真实 0% 优先，休眠接收器不挤掉有线鼠标，拔掉外接键盘回到内置键盘");
         var history = new ReadingHistory();
+        var present = wireless with { Percent=null, ShowReceiver=true };
+        var saved = new ReadingHistory();
+        saved.Restore(present, 12, 0);
+        var restored = WidgetState.From(saved.Merge([builtin,present], 1), []);
+        check(restored.Rows[1] is { Id:"wireless", Age:ReadingAge.Historical, Online:false, Low:false } &&
+              restored.OnlineCount==1 && restored.Mood==Mood.Unknown &&
+              zh.Description(restored.Rows[1]).Contains("上次电量 12%") &&
+              WidgetState.From(saved.Merge([builtin], 2), []).Rows[1]==builtin,
+            "笔记本保留仍插着的外接键盘上次读数，拔除后回到内置，不把历史值当在线或低电量");
+        saved.Merge([wireless], 10);
+        var warm = saved.Merge([builtin,present], 90_010);
+        check(WidgetState.From(warm, []).Rows[1] is { ShowReceiver:true, Percent:0, Age:ReadingAge.Historical } &&
+              WidgetState.From([..warm,fs68], []).Rows[1]==fs68 &&
+              WidgetState.From(saved.Merge([builtin,present with { ShowReceiver=false }], 90_011), []).Rows[1]==builtin,
+            "本次扫描确认的接收器身份优先于历史标记，有线键盘优先于过期读数");
+        var fresh = wireless with { Id="other", Percent=75 };
+        check(WidgetState.From([wireless with { Age=ReadingAge.Recent },fresh], []).Rows[1]==fresh &&
+              WidgetState.From([fresh,wireless], []).Rows[1]==wireless,
+            "同类设备优先本次实测，均有新读数时保留最低电量优先");
         history.Merge([wireless, hero], 0);
         check(history.Merge([builtin], 1).SequenceEqual(new[] { builtin }) &&
               !history.Merge([], 2).Any(d => d.ConnectionOnly),

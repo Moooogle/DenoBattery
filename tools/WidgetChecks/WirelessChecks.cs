@@ -32,7 +32,7 @@ static partial class UsbChecks
         var cap = new DeviceReader.BatteryCaps { Page=6, Usage=32, Bits=8, Count=1, Absolute=1, Max=100 };
         check(Marshal.SizeOf<DeviceReader.BatteryCaps>() == 72 && cap.Percent(87) == 87 && cap.Percent(101) == null &&
             (cap with { Count=2 }).Percent(50) == null && (cap with { Usage=33 }).Percent(50) == null &&
-            (cap with { Page=133, Usage=102, Max=255 }).Percent(128) == 50 &&
+            (cap with { Max=255 }).Percent(128) == 50 &&
             !DeviceReader.StandardCollection(1,6,DeviceKind.Mouse) && !DeviceReader.StandardCollection(1,2,DeviceKind.Keyboard),
             "标准 HID 电量仅接受键鼠对应的单值字段，拒绝越界及错误用法");
         var v4 = Port(12,1,0,91);
@@ -61,7 +61,7 @@ static partial class UsbChecks
             Replay(hs,(status01,Hex("B5 01 01 14 35 09 40 38"))) == 20 &&
             Replay(hs,(status01,Hex("B5 01 01 E4 00 00 00 00"))) == 100 &&
             hs.Reading(null).Id != hs.Port.Path && hs.Reading(null).Id == hs.Reading(20).Id,
-            "HS6209 忽略连接标志、心跳和旧缓存，仍可读取真实的 20%、56% 和 100%");
+            "HS6209 忽略连接标志、心跳和旧缓存，接受模拟字段中的 20%、56% 和 100%");
         check(new[] { "B5 05 94 04 35 09 40 38", "B5 01 00 14 00 00 00 00",
             "B5 01 01 00 00 00 00 00", "B5 01 01 65 00 00 00 00", "B5 01 01 14" }
                 .All(x => Replay(hs,(status01,Hex(x))) == null) &&

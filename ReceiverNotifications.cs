@@ -2,11 +2,20 @@ namespace DenoBattery;
 
 // Windows queues input reports only while the collection is open. IN9
 // heartbeats can be 30 s apart, and some keyboards send only on a change.
-sealed class ReceiverNotifications(BatteryProtocol protocol)
+sealed class ReceiverNotifications(BatteryProtocol protocol, string? code = null)
 {
     private int? latest;
     private long received;
     private bool pending;
+    private ushort size;
+    internal ProbeIssue Failure { get; private set; }
+
+    internal void End(ProbeIssue issue)
+    {
+        // Never carry a pending value over a failed or disconnected handle.
+        pending = false;
+        Failure = issue == ProbeIssue.None ? ProbeIssue.ReadFailed : issue;
+    }
 
     internal bool Observe(byte[] frame, long now)
     {
@@ -25,21 +34,28 @@ sealed class ReceiverNotifications(BatteryProtocol protocol)
             // A cable transition can send a fixed 50 even when nearly full.
             if (level == 50 && (!latest.HasValue || Math.Abs(latest.Value - level) > 5)) return false;
         }
+        else if (protocol == BatteryProtocol.Rapoo && code == "24AE:1462" && UsbQueries.Vt3Status(frame))
+            level = frame[8];
         else return false;
         if (level is 0 or > 100) return false;
         bool changed = latest != level || now - received >= 90_000;
         latest = level;
         received = now;
         pending = true;
+        size = (ushort)frame.Length;
         return changed;
     }
 
     // Re-reading the same notification must not reset the history timer.
-    internal int? Take(long now)
+    internal int? Take(long now) => Take(now,out _);
+
+    internal int? Take(long now,out ProbeEvidence evidence)
     {
-        if (!pending) return null;
+        bool fresh = pending && now - received is >= 0 and < 90_000;
         pending = false;
-        return now - received is >= 0 and < 90_000 ? latest : null;
+        evidence = fresh ? new(ProbeReply.Notification,size) :
+            new(Issue:Failure == ProbeIssue.None ? ProbeIssue.Waiting : Failure);
+        return fresh ? latest : null;
     }
 }
 
@@ -47,7 +63,7 @@ static partial class DeviceReader
 {
     sealed class Watch(UsbTarget target)
     {
-        internal readonly ReceiverNotifications Samples = new(target.Profile.Protocol);
+        internal readonly ReceiverNotifications Samples = new(target.Profile.Protocol,target.Code);
         internal readonly CancellationTokenSource Stop = new();
     }
 
@@ -56,41 +72,43 @@ static partial class DeviceReader
 
     internal static void RetainNotifications(IEnumerable<UsbTarget> targets)
     {
-        var paths = new HashSet<string>(targets.Where(t => t.Profile.Protocol is
-            BatteryProtocol.InphicSle or BatteryProtocol.ByPush).Select(t => t.Port.Path),StringComparer.OrdinalIgnoreCase);
+        var paths = new HashSet<string>(targets.Where(t => t.UseNotifications(NotificationReady != null))
+            .Select(t => t.Port.Path),StringComparer.OrdinalIgnoreCase);
         lock (Watches)
         {
             foreach (var path in Watches.Keys.Where(p => !paths.Contains(p)).ToArray())
             {
                 var old = Watches[path];
                 Watches.Remove(path);
-                old.Stop.Cancel();
+                if (old.Samples.Failure == ProbeIssue.None) old.Stop.Cancel();
             }
         }
     }
 
-    static int? NotificationLevel(UsbTarget target)
+    static int? NotificationLevel(UsbTarget target,out ProbeEvidence evidence)
     {
         var path = target.Port.Path;
         lock (Watches)
         {
-            if (!Watches.TryGetValue(path,out var watch))
-            {
-                Watches[path] = watch = new(target);
-                _ = Task.Run(() => Listen(target,watch));
-            }
-            return watch.Samples.Take(DesktopRuntime.Milliseconds);
+            if (Watches.TryGetValue(path,out var watch) && watch.Samples.Failure == ProbeIssue.None)
+                return watch.Samples.Take(DesktopRuntime.Milliseconds,out evidence);
+            // Report the previous failure once and retry on the normal scan.
+            evidence = new(Issue:watch?.Samples.Failure ?? ProbeIssue.Waiting);
+            Watches[path] = watch = new(target);
+            _ = Task.Run(() => Listen(target,watch));
+            return null;
         }
     }
 
     static async Task Listen(UsbTarget target, Watch watch)
     {
         string path = target.Port.Path;
+        var observation = new ProbeObservation();
         try
         {
             var token = watch.Stop.Token;
             token.ThrowIfCancellationRequested();
-            using var channel = new HidChannel(target);
+            using var channel = new HidChannel(target,observation);
             await channel.Listen(frame =>
             {
                 bool changed;
@@ -103,12 +121,13 @@ static partial class DeviceReader
             },token);
         }
         catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException
-            or ArgumentException or InvalidOperationException) { }
+            or ArgumentException or InvalidOperationException) { observation.Fail(ProbeEvidence.Failure(e)); }
         finally
         {
             lock (Watches)
             {
-                if (Watches.TryGetValue(path,out var current) && current == watch) Watches.Remove(path);
+                if (Watches.TryGetValue(path,out var current) && current == watch)
+                    watch.Samples.End(observation.Evidence.Issue);
                 watch.Stop.Dispose();
             }
         }

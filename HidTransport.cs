@@ -53,10 +53,11 @@ static partial class DeviceReader
 
     static async Task<PollResult> PollBounded(UsbTarget target)
     {
-        if (target.Profile.Protocol is BatteryProtocol.InphicSle or BatteryProtocol.ByPush)
+        // One-shot VT3 diagnostics still need a bounded wait for the first report.
+        if (target.UseNotifications(NotificationReady != null))
         {
-            var reading = target.Reading(NotificationLevel(target));
-            return new([reading], Evidence: reading.HasReading ? new(ProbeReply.Notification) : new(Issue:ProbeIssue.Waiting));
+            var reading = target.Reading(NotificationLevel(target,out var evidence));
+            return new([reading], Evidence: evidence);
         }
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
         BatteryDevice[] missed = shared || target.Profile.Protocol is BatteryProtocol.StandardHid or BatteryProtocol.Bragi
@@ -155,6 +156,9 @@ static partial class DeviceReader
     static bool VerifiedReports(SafeFileHandle handle, UsbTarget target)
     {
         var port = target.Port;
+        if (target.Code == "24AE:1462" && target.Profile.Protocol == BatteryProtocol.Rapoo)
+            return TryCaps(handle,out var current) && port.Is(current.UsagePage,current.Usage) &&
+                current.InputLength == port.Input && current.OutputLength == port.Output && current.FeatureLength == 0;
         bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
         bool glw = target.Profile.Protocol == BatteryProtocol.GlwKeyboard;
         bool radio = target.Profile.Protocol == BatteryProtocol.SonixRadio;

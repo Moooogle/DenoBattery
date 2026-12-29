@@ -81,6 +81,7 @@ sealed class FeedbackReport
         ("0E6A:0110", "AULA G7") => "AULA G7",
         ("24AE:1462", "RAPOO VT3 V2") => "Rapoo VT3 V2",
         ("1A2C:7FFF", "AULA S100") => "AULA S100",
+        ("1EA7:0066", "AIGO N18MAX") => "aigo N18max",
         ("1A2C:7FFF", "AULA S98") => "AULA S98",
         ("0C45:FEFE", "AULA F87PROV2") => "AULA F87ProV2",
         ("0C45:FEFE", "AULA MINI 60 HE PRO") => "AULA MINI 60 HE PRO",

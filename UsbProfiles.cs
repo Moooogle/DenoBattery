@@ -31,6 +31,9 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
 {
     public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65
         or BatteryProtocol.InphicSle or BatteryProtocol.ByPush;
+    public bool UseNotifications(bool interactive) =>
+        Profile.Protocol is BatteryProtocol.InphicSle or BatteryProtocol.ByPush ||
+        interactive && Profile.Protocol == BatteryProtocol.Rapoo && Code == "24AE:1462";
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
@@ -316,6 +319,8 @@ static partial class UsbProfiles
     public static UsbTarget? Match(string code, HidPort[] ports)
     {
         if (!Profiles.TryGetValue(code, out var profile)) return null;
+        if (code == "1EA7:0066" && ports.Any(p => InputIdentity.NamedKind(p.Product)==DeviceKind.Keyboard))
+            return null;
         if (FixedHeadset(code, ports) != null) return null;
         if (profile.Protocol == BatteryProtocol.RogOmni) return OmniTarget.Match(code, profile, ports);
         // Some FA09 keyboards push a checksummed status on power changes

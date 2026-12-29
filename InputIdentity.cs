@@ -58,6 +58,7 @@ static class InputIdentity
     public static string? WirelessKeyboard(string product) => IsF99(product) ? "AULA F99" :
         NormalizeProduct(product) switch
         {
+            "aigo n18max" => "aigo N18max",
             "aula s100" or "aula-s100" or "aula s100 keyboard" or
             "aula-s100_1" or "aula-s100_2" or "aula-s100_3" => "AULA S100",
             "acer okr232" or "okr232" or "acer okr232 keyboard" => "Acer OKR232",
@@ -158,6 +159,11 @@ sealed class PhysicalInput(string id)
             return mobile && internalPort && Functions == InputFunctions.Keyboard ? InputIdentity.BuiltIn : null;
 
         string? code = UsbProfiles.HardwareId(id);
+        // The boot keyboard function alone also occurs on standalone mice.
+        if (code == "1EA7:0066" && keyboard && !internalPort && !conflicting &&
+            InputIdentity.NamedKind(product) == DeviceKind.Keyboard)
+            return new("usb:" + id,InputIdentity.WirelessKeyboard(product) == "aigo N18max" ? "aigo N18max" : "",
+                DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
         // ScanAsync replaces this fallback only after matching a unique battery interface.
         if (UsbProfiles.RazerModel(code) is string receiver)
             return new("usb:" + id, receiver, DeviceKind.Mouse, null,
