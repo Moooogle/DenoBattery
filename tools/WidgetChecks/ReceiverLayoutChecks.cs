@@ -131,10 +131,10 @@ static partial class UsbChecks
         var paired75=Identity(6);
         var sample75=radio.Reading(Replay(radio,(status,level99),(idQuery,paired75)));
         check(radio.Profile.Protocol==BatteryProtocol.SonixRadio && radio.Port==m75Control &&
-            sample75 is {Name:"XINMENG M75",Percent:99,Kind:DeviceKind.Keyboard} &&
-            FeedbackReport.Build([sample75],[]).Contains("model=XINMENG M75") &&
+            sample75 is {Name:"",Percent:99,Kind:DeviceKind.Keyboard} &&
+            !FeedbackReport.Build([sample75],[]).Contains("M75") &&
             radio.Reading(null) is {Name:"",ShowReceiver:true},
-            "M75 公开 99% 原始状态帧结合模拟配对身份，身份未核实时只显示接收器");
+            "M75 公开 99% 状态帧结合模拟配对身份，8006 共用编号不推断品牌");
         check(Replay(radio,(status,null))==null && Replay(radio,(status,status))==null &&
             Replay(radio,(status,level99[..32]))==null && Replay(radio,(status,Change(level99,32,0)))==null &&
             Replay(radio,(status,level99),(idQuery,Identity(10)))==null &&
@@ -380,5 +380,46 @@ static partial class UsbChecks
             BluetoothBatteryService.Parse([0]) == 0 && BluetoothBatteryService.Parse([100]) == 100 &&
             BluetoothBatteryService.Parse([101]) == null && BluetoothBatteryService.Parse([52,0]) == null,
             "S98 仅在明确的低功耗蓝牙地址缺少属性时补读标准服务，保留真实零值并拒绝混合身份");
+
+        var sources = new BluetoothReadings();
+        sources.Observe("v",@"BTHLE\DEV_000000000010",null,"V83P-1",97);
+        sources.Observe("s",@"BTHLE\DEV_000000000011",DeviceKind.Keyboard,"AULA-S98 5.2",null,systemLevel:0);
+        sources.Observe("s2",@"BTHLE\DEV_000000000012",DeviceKind.Keyboard,"AULA-S100_1",null,systemLevel:45);
+        sources.Observe("s2","service",null,"",72);
+        sources.Observe("device",@"BTHLE\DEV_000000000013",DeviceKind.Keyboard,"",null,systemLevel:60);
+        sources.Observe("device","service",null,"",null,systemLevel:41);
+        sources.Observe("mixed",@"BTHLE\DEV_000000000014",DeviceKind.Keyboard,"AULA-S98",79);
+        sources.Observe("mixed",@"BTHLE\DEV_000000000015",DeviceKind.Keyboard,"AULA-S98",null);
+        sources.Observe("conflict",@"BTHLE\DEV_000000000016",DeviceKind.Keyboard,"AULA-S98",33);
+        sources.Observe("conflict","other",null,"",41);
+        List<BatteryDevice> reported = [InputIdentity.BuiltIn];
+        sources.Apply(reported);
+        check(reported.Count==4 && reported.Single(d=>d.Id=="v") is {Kind:DeviceKind.Keyboard,Percent:97} &&
+            InputIdentity.BluetoothKeyboard("V83P-3")=="V83P" && InputIdentity.BluetoothKeyboard("V83P-4")==null &&
+            InputIdentity.WirelessKeyboard("V83P-1")==null && reported.Single(d=>d.Id=="s2").Percent==72 &&
+            WidgetState.From(reported.ToArray(),[]).Rows[1] is {Id:"s",Percent:0} && !sources.MissingBatteries().Any(),
+            "蓝牙 V83P 的公开 97% 示例与模拟狼蛛系统电量，保留真实零、优先专用属性并拒绝地址或读数冲突");
+        var wireless = new BluetoothReadings();
+        wireless.Observe("7",@"BTHLE\DEV_000000000007",null,"AULA-G7",null);
+        wireless.Observe("2",@"BTHLE\DEV_000000000002",null,"HECATE G2 Wireless 7.1",null);
+        wireless.Observe("pro",@"BTHLE\DEV_000000000003",null,"AULA-G7 Pro",null);
+        wireless.Observe("gs",@"BTHLE\DEV_000000000004",null,"HECATE G2 S",null);
+        var bt7 = HeadsetReader.ConnectedDevice(new(){Name="AULA-G7",Address=7,Connected=1})!;
+        List<BatteryDevice> audioRows = [bt7];
+        BluetoothBatteryService.Fill(audioRows,wireless.MissingBatteries(),(address,model) =>
+            Task.FromResult<int?>((address,model) switch {
+                (7,"AULA-G7")=>65,(2,"HECATE G2 Wireless 7.1")=>0,_=>throw new Exception("Unexpected model")
+            })).GetAwaiter().GetResult();
+        check(audioRows is [{Kind:DeviceKind.Earbuds,Percent:65},{Kind:DeviceKind.Earbuds,Percent:0}] &&
+            !audioRows.Any(G2Battery.Eligible),"G7 与 G2 7.1 按蓝牙地址补查标准电池，不重复添加或误读相似型号");
+        var preview = FeedbackReport.Build([..audioRows,new("headset:private","AULA-G7 Alice",DeviceKind.Earbuds,50)],[]);
+        check(preview.Contains("model=AULA-G7") && preview.Contains("model=HECATE G2 Wireless 7.1") &&
+            !preview.Contains("Alice") && !preview.Contains("private") && !preview.Contains("headset:"),
+            "蓝牙耳机预览只返回精确匹配的固定型号，拒绝相似名称和地址");
+        var macroBt = new BluetoothReadings();
+        macroBt.Observe("k",@"BTHLE\DEV_00000000000A",DeviceKind.Keyboard,"AULA-S100_2",null,true);
+        macroBt.Observe("k","f1",DeviceKind.Mouse,"",null);
+        macroBt.Observe("k","f2",DeviceKind.Keyboard,"",null);
+        check(macroBt.MissingBatteries().Single().Address==10,"Windows 确认键盘类别的狼蛛蓝牙设备不因额外鼠标集合漏查标准服务");
     }
 }

@@ -44,7 +44,8 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(Port.Path,level.HasValue ? name : "Rapoo",DeviceKind.Mouse,level,
                 Connection.Receiver,ShowReceiver:!level.HasValue);
         if (Profile.Protocol == BatteryProtocol.SonixRadio)
-            return new(Port.Path,level.HasValue ? "XINMENG M75" : "",DeviceKind.Keyboard,
+            // The paired product ID 8006 also appears in other keyboard families.
+            return new(Port.Path,"",DeviceKind.Keyboard,
                 level,Connection.Receiver,ShowReceiver:!level.HasValue);
         if (Profile.Protocol == BatteryProtocol.BetopKp70C)
             return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
@@ -354,6 +355,10 @@ static partial class UsbProfiles
             var controls = ports.Where(p => p.Is(0xff60,0x61) && p.Interface(3)).ToArray();
             if (controls.Length != 1 || controls[0].Feature != 0) return null;
             var command = controls[0];
+            if (ports.Any(p => p.Product.Equals("Langtu T87-2.4G",StringComparison.OrdinalIgnoreCase)) &&
+                (!command.Duplex(33) || !command.Product.Equals("Langtu T87-2.4G",StringComparison.OrdinalIgnoreCase) ||
+                 ports.Any(p => p.Product.Length != 0 && !p.Product.Equals(command.Product,StringComparison.OrdinalIgnoreCase))))
+                return null;
             if (command.SonixRadio)
             {
                 if (ports.Count(p=>p.Is(0xff60,0x61))!=1 || ports.Any(p=>p.Is(0xff59,0x61) &&
@@ -502,9 +507,11 @@ static partial class UsbProfiles
                     "SMART875" => "SMART875",
                     _ => profile.Model
                 }};
-                if (profile.Model == "GS3101T-PRO" && port.Duplex(33))
+                if (profile.Model is "GS3101T-PRO" or "Langtu T87" && port.Duplex(33))
                     profile = profile with { Protocol = BatteryProtocol.HfdKeyboard };
             }
+            if (port.Product.Equals("Langtu T87-2.4G",StringComparison.OrdinalIgnoreCase) &&
+                profile.Model != "Langtu T87") return null;
         }
         if (code == "3554:FA09" && ports.Any(p => InputIdentity.IsF99(p.Product)))
             profile = profile with { Model = "AULA F99" };

@@ -11,7 +11,7 @@ record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
 {
     public string Level(int value) => (Estimated ? "~" : "") + value + "%";
     public bool HasReading => Percent.HasValue || Band.HasValue;
-    public bool Low => Live && (Percent <= WidgetState.LowLimit || Band is ChargeBand.Empty or ChargeBand.Low);
+    public bool Low => Live && (Percent <= WidgetState.LowLimit || Band is ChargeBand.Empty or ChargeBand.Critical or ChargeBand.Low);
     public bool Live => Age != ReadingAge.Historical;
     public bool ConnectionOnly => Connection is Connection.Wired or Connection.Usb or Connection.BuiltIn;
     public bool Online => Id.Length != 0 && (Connection == Connection.Bluetooth && Age == ReadingAge.Current ||

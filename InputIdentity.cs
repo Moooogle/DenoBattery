@@ -67,6 +67,10 @@ static class InputIdentity
             _ => null
         };
 
+    // This Bluetooth name does not identify a unique brand or USB receiver.
+    public static string? BluetoothKeyboard(string product) =>
+        NormalizeProduct(product) is "v83p-1" or "v83p-2" or "v83p-3" ? "V83P" : WirelessKeyboard(product);
+
     public static bool IsG2(string product) => NormalizeProduct(product.Replace('-', ' ')).Replace(" ", "") is
         "hecateg2" or "edifierhecateg2" or "hecateg2无线版" or "hecateg2wireless7.1" or
         "hecateg2wireless" or "hecateg2无线7.1" or "hecateg2专业版" or "hecateg2pro";

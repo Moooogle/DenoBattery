@@ -9,7 +9,27 @@ static class GamepadChecks
             Gamepads.Decode(i,error,new(){Type=type,Level=level});
         var zh = UiText.For(Language.Chinese);
         var en = UiText.For(Language.English);
+        var slot = new Gamepads.Capabilities {Vendor=0x045e,Product=0x028e};
+        check(Gamepads.SamePad(slot,0x045e,0x028e) && !Gamepads.SamePad(slot,0x045e,0x028f) &&
+            !Gamepads.SamePad(default,0,0) && !Gamepads.SamePad(new(){Vendor=0x20bc,Product=0x5174},0x20bc,0x5174),
+            "独立手柄电池报告按设备编号校对，排除身份缺失、错配和北通专用接收器");
+        check(Gamepads.CapacityPercent(0,100)==0 && Gamepads.CapacityPercent(2,3)==67 &&
+            Gamepads.CapacityPercent(int.MaxValue,int.MaxValue)==100 && Gamepads.CapacityPercent(0,0)==null &&
+            Gamepads.CapacityPercent(-1,5)==null && Gamepads.CapacityPercent(6,5)==null &&
+            Gamepads.CapacityPercent(null,10)==null && Gamepads.CapacityPercent(5,null)==null,
+            "手柄只按有效剩余容量与充满容量计算近似值，拒绝空值、零分母和越界");
         var pads = Enumerable.Range(0,4).Select(i => Pad((uint)i,(byte)(2+i%2),(byte)i)!).ToArray();
+        var wired = Pad(0,1,3)!;
+        var coarse = new[]{10,40,70,100}.Select(n=>Gamepads.FromReport(wired,n,100,null,null)!).ToArray();
+        check(coarse.Select(d=>d.Band).SequenceEqual(new ChargeBand?[]{ChargeBand.Critical,ChargeBand.Low,ChargeBand.Medium,ChargeBand.Full}) &&
+            coarse.All(d=>d.Percent==null && d.Online) && coarse[0].Low && zh.ConnectionLabel(coarse[0])=="电量极低" &&
+            en.ConnectionLabel(coarse[0])=="Critical" && Gamepads.FromReport(wired,99,1000,null,null)==null &&
+            Gamepads.FromReport(wired,56,100,null,null)==null,"手柄粗略报告只显示四档，极低并非耗尽，拒绝近似档位");
+        check(Gamepads.FromReport(wired,12,30,40,null) is {Percent:40,Estimated:true} &&
+            Gamepads.FromReport(wired,0,100,null,-1) is {Percent:0,Estimated:true} &&
+            Gamepads.FromReport(pads[1],10,100,200,null)==null &&
+            Gamepads.FromReport(wired with {Name="BETOP KP70"},10,100,null,null)==null,
+            "详细手柄容量显示近似百分比，不覆盖已有 XInput 档位和专用接收器");
         check(Marshal.SizeOf<Gamepads.Battery>() == 2 && Pad(0,0,0) == null && Pad(1,2,0,1167) == null &&
             Pad(4,2,3) == null && Pad(0,4,1) == null, "手柄断开、API 失败和越界槽位不出现在面板上");
         check(pads.All(p => p.Online && p.Percent == null) &&

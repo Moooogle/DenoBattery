@@ -13,9 +13,9 @@ static class HeadsetReader
     {
         if (info.Connected == 0) return null;
         string name = info.Name?.Trim() ?? "";
-        if (InputIdentity.WirelessKeyboard(name) is string keyboard)
+        if (InputIdentity.BluetoothKeyboard(name) is string keyboard)
             return new($"bt-keyboard:{info.Address:X12}", keyboard, DeviceKind.Keyboard, null, Connection.Bluetooth);
-        return IsHeadset(info.Class, true) || InputIdentity.IsG2(name)
+        return IsHeadset(info.Class, true) || InputIdentity.IsG2(name) || BluetoothBatteryService.Model(name) == BluetoothBatteryService.G7
             ? new($"headset:{info.Address:X12}", name, DeviceKind.Earbuds, null) : null;
     }
 

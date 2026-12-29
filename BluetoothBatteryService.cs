@@ -10,6 +10,17 @@ namespace DenoBattery;
 // Never discover, pair, open a radio connection or touch a vendor control point.
 static class BluetoothBatteryService
 {
+    internal const string G2 = "HECATE G2 Wireless 7.1";
+    internal const string G7 = "AULA-G7";
+    internal static bool IsAudio(string? model) => model is G2 or G7;
+    internal static string? Model(string name)
+    {
+        if (name.Trim().Equals(G2,StringComparison.OrdinalIgnoreCase)) return G2;
+        if (name.Trim().Equals(G7,StringComparison.OrdinalIgnoreCase)) return G7;
+        string? keyboard = InputIdentity.BluetoothKeyboard(name);
+        return keyboard is "AULA S98" or "AULA S100" or "V83P" ? keyboard : null;
+    }
+
     internal static int? Parse(byte[] bytes) => bytes.Length == 1 && bytes[0] <= 100 ? bytes[0] : null;
 
     internal static async Task Fill(List<BatteryDevice> devices, IEnumerable<(string Id, ulong Address, string Model)> candidates,
@@ -19,11 +30,14 @@ static class BluetoothBatteryService
         {
             if (devices.Any(d => d.Id == id)) continue;
             // The classic enumeration can already have a row for this BLE address.
-            int index = devices.FindIndex(d=>d.Id=="bt-keyboard:" + address.ToString("X12"));
-            if (index >= 0 && (devices[index].HasReading || devices[index].Name != model)) continue;
+            var kind = IsAudio(model) ? DeviceKind.Earbuds : DeviceKind.Keyboard;
+            string suffix = address.ToString("X12");
+            int index = devices.FindIndex(d=>d.Id=="bt-keyboard:" + suffix || d.Id=="headset:" + suffix);
+            if (index >= 0 && (devices[index].HasReading || devices[index].Kind != kind ||
+                !devices[index].Name.Trim().Equals(model,StringComparison.OrdinalIgnoreCase))) continue;
             if (await read(address,model) is not int level || level is < 0 or > 100) continue;
             if (index >= 0) devices[index] = devices[index] with {Percent=level};
-            else devices.Add(new(id,model,DeviceKind.Keyboard,level,Connection.Bluetooth));
+            else devices.Add(new(id,model,kind,level,Connection.Bluetooth));
         }
     }
 
@@ -36,7 +50,7 @@ static class BluetoothBatteryService
             var token = timeout.Token;
             using var device = await G2Battery.Complete(BluetoothLEDevice.FromBluetoothAddressAsync(address),token);
             if (device == null || device.ConnectionStatus != BluetoothConnectionStatus.Connected ||
-                device.BluetoothAddress != address || InputIdentity.WirelessKeyboard(device.Name) != model) return null;
+                device.BluetoothAddress != address || Model(device.Name) != model) return null;
             var services = await G2Battery.Complete(device.GetGattServicesForUuidAsync(
                 GattServiceUuids.Battery,BluetoothCacheMode.Cached),token);
             try

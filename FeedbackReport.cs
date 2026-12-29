@@ -15,6 +15,8 @@ sealed class FeedbackReport
     [DataMember(Name = "category")] public string Category { get; private set; } = "";
     [DataMember(Name = "message")] public string Message { get; private set; } = "";
     [DataMember(Name = "diagnostics")] public string Diagnostics { get; private set; } = "";
+    internal bool HasDetails => Message.Any(c => !char.IsWhiteSpace(c) && !char.IsControl(c) &&
+        char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format) || Diagnostics.Length != 0;
 
     // One draft per dialog. Both clipboard and POST use the exact reviewed snapshot,
     // even if the tray completes another regular scan while the dialog is open.
@@ -139,7 +141,15 @@ sealed class FeedbackReport
             var selected = rows.FirstOrDefault(row => row.Kind == d.Kind && (d.Kind != DeviceKind.Gamepad || row.Id == d.Id));
             string status = selected?.Id == d.Id ? "panel" : selected == null ? "hidden" : "lower-priority";
             string code = UsbProfiles.HardwareId(d.Id) is string id && Regex.IsMatch(id, @"\A" + Code + @"\z") ? id : "-";
-            string model = UsbProfiles.RazerModel(code) ?? VerifiedModel(code, d.Name) ?? InputIdentity.KnownModel(d.Name) ?? "-";
+            string? bluetooth = d.Connection == Connection.Bluetooth || d.Id.StartsWith("headset:",StringComparison.Ordinal)
+                ? d.Kind switch {
+                    DeviceKind.Keyboard when d.Name == "V83P" => "V83P",
+                    DeviceKind.Keyboard => InputIdentity.BluetoothKeyboard(d.Name),
+                    DeviceKind.Earbuds when BluetoothBatteryService.IsAudio(BluetoothBatteryService.Model(d.Name)) =>
+                        BluetoothBatteryService.Model(d.Name),
+                    _ => null
+                } : null;
+            string model = UsbProfiles.RazerModel(code) ?? VerifiedModel(code, d.Name) ?? bluetooth ?? InputIdentity.KnownModel(d.Name) ?? "-";
             string level = d.Percent is >= 0 and <= 100 ? (d.Estimated ? "~" : "") + d.Percent.Value : d.Band?.ToString() ?? "-";
             lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {level} model={model}");
         }
@@ -176,6 +186,7 @@ sealed class FeedbackReport
 
     public async Task<string> Send(HttpClient client)
     {
+        if (!HasDetails) return "empty";
         string host = await SelectHost(client);
         using var content = new ByteArrayContent(Serialize());
         content.Headers.ContentType = new("application/json");

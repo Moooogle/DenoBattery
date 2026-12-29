@@ -58,6 +58,12 @@ static partial class UsbChecks
                         Add(0,1,2,14); Add(1,1,6,17,2); Add(1,12,1,5); Add(1,1,128,2);
                         Add(2,0xff00,1,7,7); Add(2,0xff00,2,20,20);
                         break;
+                    case "35BB:A009":
+                        Add(3,12,1,3); Add(3,0xff02,2,64,64); Add(3,12,1,2,2,16);
+                        var receiver = UsbProfiles.G2Receiver(code,inventory.Shared.Single(x=>x.Code==code && x.Port.Page==0xff02).Port)!;
+                        inventory.Devices.Add(receiver);
+                        inventory.Candidates[Row(code)] = receiver;
+                        break;
                     case g7:
                         Add(3,0xff02,2,65,65); Add(4,12,1,16,16);
                         break;
@@ -169,6 +175,30 @@ static partial class UsbChecks
                 }).GetAwaiter().GetResult();
             return WidgetState.From(scan.Devices.ToArray(),[]).Rows;
         }
+
+        const string g271 = "35BB:A009";
+        var audio = Make(g271);
+        var output = Scan(audio,os:0);
+        check(output[2] is {Kind:DeviceKind.Earbuds,Percent:0,ShowReceiver:false} &&
+            calls.Count==0 && !G2Battery.Eligible(output[2]) &&
+            FeedbackReport.Build(audio.Devices.ToArray(),trace.ToArray()).Contains("35BB:A009  WindowsBattery  Earbuds 0%"),
+            "G2 系列 A009 三集合只补查同父 Windows 属性，保留零值且不发送 A209 命令");
+        check(Scan(Make(g271),child:(port,parent,id)=>port.Feature==16?new(parent,id,null,null,62):null)[2]
+            is {Percent:62} && calls.Count==0 && trace.Any(l=>l.Contains("WindowsUsbFunction")),
+            "G2 的 MI_03 功能节点可独立提供模拟电量，不请求灯效或音效");
+        var absent = Scan(Make(g271));
+        check(absent[2] is {Percent:null,ShowReceiver:true,Online:false} && calls.Count==0 &&
+            UiText.For(Language.Chinese).Description(absent[2]).Contains("若为无线 7.1") &&
+            !UiText.For(Language.English).Description(output[2]).Contains("Bluetooth"),
+            "G2 未报告系统电量时只显示接收器，不表示耳机开机");
+        var broken = Make(g271);
+        broken.Shared.RemoveAt(0);
+        check(Scan(broken,os:77)[2] is {Percent:null,Connection:Connection.Dongle} && calls.Count==0,
+            "A009 布局缺少一页时不借用 Windows 属性");
+        var primaryAudio = Make(g271);
+        primaryAudio.Standard.Add((g271,Parent(g271),primaryAudio.Shared.Last().Port,DeviceReader.FeatureReport));
+        check(Scan(primaryAudio,standard:23,os:77)[2].Percent==23 && calls is [BatteryProtocol.StandardHid],
+            "A009 标准字段优先于系统补查，耳机行不重复");
 
         // A keyboard boot collection is also present on standalone mice.
         // Synthetic status data checks routing, not the accuracy of this firmware.
@@ -467,6 +497,14 @@ static partial class UsbChecks
         none.Devices.Add(wired);
         var noLevels = Scan(none);
         var noDataReport = FeedbackReport.Build(none.Devices.ToArray(),trace.ToArray());
+        var withPad = Make(compx,green);
+        withPad.Devices.Add(Gamepads.FromReport(wired,40,100,null,null)!);
+        var withBand = Scan(withPad,child:(_,_,_)=>null);
+        check(withBand is [{ShowReceiver:true,Percent:null},{ShowReceiver:true,Percent:null},
+            {Kind:DeviceKind.Gamepad,Percent:null,Band:ChargeBand.Low}] &&
+            calls.Count==0 && trace.Count(l=>l.Contains("WindowsHid") && l.Contains("NoValue"))==2 &&
+            WidgetArtwork.CompactStatus(withBand[2],UiText.For(Language.English),false)=="Low",
+            "绿联和 FA70 都无读数时手柄独立补充模拟档位，紧凑模式不显示合成百分比");
         check(noLevels is [{ShowReceiver:true,Percent:null},{ShowReceiver:true,Percent:null},
                 {Kind:DeviceKind.Gamepad,Connection:Connection.Wired,Percent:null,Band:null}] &&
             calls.Count==0 && !noDataReport.Contains("Hs6209") && noDataReport.Contains("panel Gamepad - Wired Current -") &&

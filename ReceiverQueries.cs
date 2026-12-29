@@ -6,12 +6,13 @@ static partial class UsbQueries
     static async Task<int?> KeyboardStatus(UsbTarget d, Exchange send)
     {
         bool x87 = d.Profile.Model.Length == 0;
-        if (d.Profile.Model == "GS3101T-PRO")
+        if (d.Profile.Model is "GS3101T-PRO" or "Langtu T87")
         {
+            bool t87 = d.Profile.Model == "Langtu T87";
             if (d.Code != "0C45:FEFE" || !d.Port.Interface(3) || !d.Port.Is(0xff60,0x61) ||
                 !d.Port.Duplex(33) || d.Port.Feature != 0 ||
-                !d.Port.Product.Equals("GS3101T-PRO 2.4G",StringComparison.OrdinalIgnoreCase)) return null;
-            return await DeviceInfoBattery(send,33,0x09,secondPage:true);
+                !d.Port.Product.Equals(t87 ? "Langtu T87-2.4G" : "GS3101T-PRO 2.4G",StringComparison.OrdinalIgnoreCase)) return null;
+            return await DeviceInfoBattery(send,33,t87 ? (byte)6 : (byte)9,secondPage:true);
         }
         if (d.Profile.Model is "AJAZZ AK980 PRO" or "AJAZZ AK820MAX")
             return await AjazzKeyboardStatus(d,send);

@@ -9,7 +9,8 @@ sealed class BluetoothReadings
         public string Name = "";
         public InputFunctions Functions;
         public InputFunctions Categories;
-        public int? Level;
+        public int? Level, SystemLevel;
+        public bool SystemConflict;
         public string? Address;
         public bool LowEnergy, Ambiguous;
     }
@@ -19,13 +20,22 @@ sealed class BluetoothReadings
     internal bool HasContainer(Guid id) => entries.ContainsKey("bluetooth:" + id);
 
     public void Observe(string id, string nodeId, DeviceKind? kind, string name, int? level,
-        bool explicitKind = false)
+        bool explicitKind = false, int? systemLevel = null)
     {
         if (!entries.TryGetValue(id, out var item))
             entries.Add(id, item = new Entry());
         if (explicitKind) item.Categories |= InputIdentity.Function(kind);
         else item.Functions |= InputIdentity.Function(kind);
-        if (level is >= 0 and <= 100) item.Level ??= level;
+        if (level is >= 0 and <= 100)
+        {
+            item.Ambiguous |= item.Level.HasValue && item.Level != level;
+            item.Level = level;
+        }
+        if (systemLevel is >= 0 and <= 100)
+        {
+            item.SystemConflict |= item.SystemLevel.HasValue && item.SystemLevel != systemLevel;
+            item.SystemLevel = systemLevel;
+        }
         string? address = Address(nodeId);
         if (address != null)
         {
@@ -51,34 +61,41 @@ sealed class BluetoothReadings
         foreach (var pair in entries)
         {
             var item = pair.Value;
-            var model = InputIdentity.WirelessKeyboard(item.Name);
-            if (item.LowEnergy && !item.Ambiguous && item.Level == null && item.Address != null &&
-                model is "AULA S98" or "AULA S100" &&
-                (item.Categories | item.Functions) is InputFunctions.None or InputFunctions.Keyboard &&
-                Convert.ToUInt64(item.Address,16) is ulong address && address != 0)
-                yield return (pair.Key, address, model);
+            var model = BluetoothBatteryService.Model(item.Name);
+            if (!item.LowEnergy || item.Ambiguous || Level(item) != null || item.Address == null || model == null) continue;
+            ulong address = Convert.ToUInt64(item.Address,16);
+            if (address == 0) continue;
+            var functions = item.Categories | item.Functions;
+            if (BluetoothBatteryService.IsAudio(model) ? functions == InputFunctions.None :
+                functions is InputFunctions.None or InputFunctions.Keyboard ||
+                (item.Categories == InputFunctions.Keyboard && item.Functions == (InputFunctions.Mouse | InputFunctions.Keyboard)))
+                yield return (pair.Key,address,model);
         }
     }
+
+    // Prefer the dedicated Bluetooth value regardless of PnP enumeration order.
+    private static int? Level(Entry item) => item.Ambiguous ? null : item.Level ??
+        (item.SystemConflict || item.Address == null ? null : item.SystemLevel);
 
     public void Apply(List<BatteryDevice> devices)
     {
         foreach (var pair in entries)
         {
             var item = pair.Value;
-            if (item.Level == null) continue;
+            if (Level(item) is not int level) continue;
             if (item.Address != null)
             {
                 int i = devices.FindIndex(d => d.Kind == DeviceKind.Earbuds && d.Id == "headset:" + item.Address);
                 if (i >= 0)
                 {
-                    devices[i] = devices[i] with { Percent = item.Level };
+                    devices[i] = devices[i] with { Percent = level };
                     continue;
                 }
                 int k = devices.FindIndex(d => d.Kind == DeviceKind.Keyboard &&
                     d.Id == "bt-keyboard:" + item.Address);
                 if (k >= 0)
                 {
-                    devices[k] = devices[k] with { Percent = item.Level };
+                    devices[k] = devices[k] with { Percent = level };
                     continue;
                 }
             }
@@ -90,10 +107,11 @@ sealed class BluetoothReadings
                 InputFunctions.Mouse => DeviceKind.Mouse,
                 InputFunctions.Keyboard => DeviceKind.Keyboard,
                 InputFunctions.Mouse | InputFunctions.Keyboard => InputIdentity.NamedKind(item.Name),
-                _ => InputIdentity.WirelessKeyboard(item.Name) != null ? DeviceKind.Keyboard : null
+                _ => BluetoothBatteryService.IsAudio(BluetoothBatteryService.Model(item.Name)) ? DeviceKind.Earbuds :
+                    InputIdentity.BluetoothKeyboard(item.Name) != null ? DeviceKind.Keyboard : null
             };
             if (kind.HasValue)
-                devices.Add(new(pair.Key, item.Name, kind.Value, item.Level));
+                devices.Add(new(pair.Key, item.Name, kind.Value, level));
         }
     }
 }

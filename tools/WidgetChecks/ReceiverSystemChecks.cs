@@ -39,7 +39,7 @@ static partial class UsbChecks
         const string s98 = @"USB\VID_1A2C&PID_7FFF\three";
         const string shared = @"USB\VID_0C45&PID_FEFE\four";
         const string page = @"HID#VID_0C45&PID_FEFE&MI_03#four";
-        UsbTarget SharedKeyboard(string product,string sibling,int mouseLength=6)
+        HidPort[] SharedLayout(string product,string sibling,int mouseLength=6)
         {
             HidPort[] ports = [
                 new(page,0xff60,0x61,33,33,0,product),
@@ -47,12 +47,13 @@ static partial class UsbChecks
                 new("hid&mi_02",0xffff,1,4,0,0),new("hid&mi_00",1,6,9,2,0),
                 new("hid&mi_01",1,2,mouseLength,0,0),new("hid&mi_02",12,1,3,0,0),
                 new("hid&mi_02",1,128,2,0,0),new("hid&mi_02",1,6,16,0,0),new("hid&mi_02",1,14,9,0,0)];
-            return Target("0C45:FEFE",ports);
+            return ports;
         }
+        UsbTarget SharedKeyboard(string product,string sibling,int mouseLength=6) =>
+            Target("0C45:FEFE",SharedLayout(product,sibling,mouseLength));
         var smart = SharedKeyboard("SMART875","SMART875");
         var mini = SharedKeyboard("MINI 68 HE PRO Dongle","MINI 68 HE PRO Dongle");
-        foreach (var (product,name) in new[]{("YUNZII B98 PRO 2.4G","YUNZII B98 PRO"),("ERA75 2.4G WIRELESS","ERA75"),
-            ("Langtu T87-2.4G","Langtu T87")})
+        foreach (var (product,name) in new[]{("YUNZII B98 PRO 2.4G","YUNZII B98 PRO"),("ERA75 2.4G WIRELESS","ERA75")})
         {
             var target = SharedKeyboard(product,product);
             var row = target.Reading(null);
@@ -76,6 +77,19 @@ static partial class UsbChecks
             return frame;
         }
         var end = Packet(33,0,0x55,16,24,24,0,0,1);
+        const string tname="Langtu T87-2.4G";
+        var t87=SharedKeyboard(tname,tname);
+        check(t87.Profile.Protocol==BatteryProtocol.HfdKeyboard && t87.Reading(null).Name=="Langtu T87" &&
+            Replay(t87,(first,Info(6,2,64)),(second,end))==64 &&
+            FeedbackReport.Build([t87.Reading(64)],[]).Contains("model=Langtu T87"),
+            "狼途 T87 按原厂顺序读取两页，模拟配对型号、无线模式和电量");
+        check(UsbProfiles.Match("0C45:FEFE",SharedLayout(tname,"other"))==null &&
+            UsbProfiles.Match("0C45:FEFE",SharedLayout(tname,tname,7))==null &&
+            UsbProfiles.Match("0C45:FEFE",SharedLayout(tname,tname)[..8])==null &&
+            Replay(t87,(first,Info()))==null && Replay(t87,(first,Info(6,1)))==null &&
+            Replay(t87,(first,Info(6,2,0)))==null && Replay(t87,(first,Info(6,2,101)))==null &&
+            Replay(t87,(first,Info(6)),(second,null))==null && Replay(t87,(first,Info(6)),(second,Info(6)))==null,
+            "狼途 T87 排除缺集合、异名、错配、错模式、无效值和缺失或重复尾页");
         check(ganss.Profile.Protocol == BatteryProtocol.HfdKeyboard && ganss.Port.Interface(3) &&
             FeedbackReport.Build([ganss.Reading(null)],[]).Contains("model=GS3101T-PRO") &&
             SharedKeyboard(ganssName,"other").Profile.Protocol == BatteryProtocol.Sonix &&

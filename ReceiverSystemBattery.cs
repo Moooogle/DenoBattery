@@ -123,6 +123,7 @@ static partial class DeviceReader
             // Composite devices emulate other kinds of input. Only consult
             // the matching primary function and its known control collection.
             bool relevant = code switch {
+                "35BB:A009" => port.Interface(3) && (port.Is(0xff02,2) || port.Is(12,1)),
                 "0E6A:0110" => port.Interface(3) && port.Is(0xff02,2) || port.Interface(4) && port.Is(12,1),
                 "2B89:0043" => port.Is(1,2) || port.Is(0xffb5,1),
                 "1A2C:7FFF" => port.Is(1,6) || port.Is(0xff01,1) ||
@@ -214,7 +215,8 @@ static partial class DeviceReader
             UsbProfiles.HardwareId(source.Id) == UsbProfiles.HardwareId(source.Parent) &&
             (source.Kind == DeviceKind.Keyboard && UsbProfiles.HardwareId(source.Parent) is "25A7:FA70" or "1A2C:7FFF" or "0C45:FEFE" ||
              source.Kind == DeviceKind.Mouse && UsbProfiles.HardwareId(source.Parent) == "2B89:0043" ||
-             source.Kind == DeviceKind.Earbuds && d.Name == "AULA G7" && UsbProfiles.HardwareId(source.Parent) == "0E6A:0110");
+             source.Kind == DeviceKind.Earbuds && (d.Name,UsbProfiles.HardwareId(source.Parent)) is
+                 ("AULA G7","0E6A:0110") or ("HECATE G2","35BB:A009"));
 
         async Task<(ReceiverSource,Guid,int?,ProbeIssue)> TryRead(ReceiverSource source,Guid id)
         {

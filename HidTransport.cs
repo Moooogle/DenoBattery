@@ -158,6 +158,8 @@ static partial class DeviceReader
         bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
         bool glw = target.Profile.Protocol == BatteryProtocol.GlwKeyboard;
         bool radio = target.Profile.Protocol == BatteryProtocol.SonixRadio;
+        if (target.Profile.Model == "Langtu T87" &&
+            !ProductName(handle).Equals("Langtu T87-2.4G",StringComparison.OrdinalIgnoreCase)) return false;
         if (radio && (!port.SonixRadio || SonixRevision(handle) != port.RadioRevision ||
             ProductName(handle) != port.Product)) return false;
         byte report = target.Profile.Protocol switch
@@ -166,7 +168,7 @@ static partial class DeviceReader
             _ => 0
         };
         if (report == 0 && !dragonfly && !glw && !radio && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
-            (target.Profile.Model is "AJAZZ AK820MAX" or "GS3101T-PRO" || port.Output == 65))) return true;
+            (target.Profile.Model is "AJAZZ AK820MAX" or "GS3101T-PRO" or "Langtu T87" || port.Output == 65))) return true;
         if (!HidD_GetPreparsedData(handle,out var data)) return false;
         try
         {

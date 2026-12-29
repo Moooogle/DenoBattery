@@ -110,6 +110,7 @@ static partial class DeviceReader
                     if (parent != null) candidates["usb:" + parent] = receiver;
                 }
                 if (parent == null) continue;
+                if (id == "35BB:A009") scan.Shared.Add((id,parent,port));
                 if (shared) scan.Shared.Add((id,parent,port with { Product = ProductName(inspect) }));
                 if (BatterySource(inspect,port) is int type) scan.Standard.Add((id,parent,port,type));
                 continue;
@@ -172,6 +173,25 @@ static partial class DeviceReader
         foreach (var group in sharedPorts.GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
+            if (group.First().Code == "35BB:A009")
+            {
+                // The 7.1 and G2 S share this layout. Keep the original HID
+                // identity and standard field priority. Never use A209 BLE commands.
+                var audio = group.Select(x => x.Port).ToArray();
+                if (audio.Length == 3 && audio.All(p => p.Interface(3) && UsbProfiles.HardwareId(p.Path) == "35BB:A009") &&
+                    audio.Count(p => p.Is(12,1) && p.Input == 3 && p.Output == 0 && p.Feature == 0) == 1 &&
+                    audio.Count(p => p.Is(12,1) && p.Duplex(2) && p.Feature == 16) == 1 &&
+                    candidates.TryGetValue(id,out var dongle) && dongle.Connection == Connection.Dongle &&
+                    audio.Any(p => UsbProfiles.G2Receiver("35BB:A009",p) == dongle))
+                {
+                    int position = devices.IndexOf(dongle);
+                    if (position < 0) continue;
+                    var matched = dongle with {Connection=Connection.Receiver, ShowReceiver=true};
+                    devices[position] = candidates[id] = matched;
+                    windowsSources.Add(new(group.Key,matched.Id,matched.Kind,audio));
+                }
+                continue;
+            }
             if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70" or "3837:3033") &&
                 devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
             var collections = group.Select(x => x.Port).ToArray();
@@ -515,7 +535,8 @@ static partial class DeviceReader
         }
         string name = InputIdentity.Model(ReadString(node, FriendlyName) ??
             (id.StartsWith(@"BTHLEDEVICE\", StringComparison.OrdinalIgnoreCase) ? "" : ReadString(node, Description)));
-        readings.Observe(BluetoothId(node, id), id, category ?? input, name, percent, category.HasValue);
+        readings.Observe(BluetoothId(node, id), id, category ?? input, name, percent, category.HasValue,
+            percent is >= 0 and <= 100 ? null : NodeLevel(node));
     }
 
     private static string[] DeviceIds(string enumerator, uint flags = 0x101)

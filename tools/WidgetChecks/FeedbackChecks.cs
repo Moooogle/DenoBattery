@@ -23,6 +23,12 @@ static class FeedbackChecks
         ];
         int builds = 0;
         var draft = new FeedbackReport.Draft(() => { builds++; return (devices,trace); });
+        var blank = new Mock(201,"123");
+        using (var client = new HttpClient(blank))
+            check(Enumerable.Range(0,FeedbackReport.Categories.Length).All(index =>
+                draft.Create(index," \t\r\n\u200B\uFEFF").Send(client).GetAwaiter().GetResult()=="empty") &&
+                blank.Posts.Count==0 && builds==0 && draft.Create(0,"键盘").HasDetails,
+                "只有类别或不可见字符时本地拦截，不读取诊断，纯文字仍可发送");
         check(builds == 0 && draft.Preview == "" && draft.Create(1,"").Diagnostics == "" && builds == 0,
             "未勾选时打开、复制或生成请求均不读取诊断");
         draft.Include(true);
@@ -38,6 +44,7 @@ static class FeedbackChecks
             FeedbackReport.RecentError(missingCode.Replace("Native","private")) == null,
             "图形缺件摘要只含固定类别及是否同一构建，忽略路径、原文及非法后缀");
         var report = draft.Preview;
+        check(draft.Create(1,"").HasDetails,"只勾选诊断仍可提交，说明无需重复填写");
         check(report.Contains("panel Mouse 1532:00B6") && report.Contains("Razer DeathAdder V3 Pro") &&
             report.Contains("Mouse, Keyboard -> Mouse") && report.Contains("20/20/0") && report.Contains("0x80070002") &&
             report.Contains("HidPlus  Mouse 90%, Keyboard 0%") && report.Contains("no valid reply") &&
@@ -63,7 +70,7 @@ static class FeedbackChecks
             json.RootElement.GetProperty("message").GetString() == "读数缺失" &&
             json.RootElement.GetProperty("category").GetString() == "missing",
             "取消附带诊断时请求中不含设备和系统数据");
-        check(draft.Preview == "" && builds == 1 && !Encoding.UTF8.GetString(payload.Serialize()).Contains("1532"),
+        check(!draft.Create(1,"").HasDetails && draft.Preview == "" && builds == 1 && !Encoding.UTF8.GetString(payload.Serialize()).Contains("1532"),
             "撤回后清空预览，复制与发送不保留诊断");
         draft.Include(true);
         check(builds == 2 && draft.Preview.Contains("scan pending") && !draft.Preview.Contains("HidPlus") &&

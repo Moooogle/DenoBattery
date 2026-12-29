@@ -50,6 +50,7 @@ readonly record struct UiText(bool English)
         Connection.Device when d.Kind == DeviceKind.Gamepad => d.Band switch
         {
             ChargeBand.Empty => English ? "Empty" : "电量耗尽",
+            ChargeBand.Critical => English ? "Critical" : "电量极低",
             ChargeBand.Low => English ? "Low" : "电量低",
             ChargeBand.Medium => English ? "Medium" : "电量中等",
             ChargeBand.Full => English ? "Full" : "电量充足",
@@ -83,14 +84,19 @@ readonly record struct UiText(bool English)
             if (device.Name == "AULA S98")
                 value = English ? "2.4G · Fn+B shows charge on F1–F10" : "2.4G · 按 Fn+B 查看 F1–F10 电量灯";
             else if (device.Name == "AULA S100")
-                value += English ? " · Switch to Bluetooth to check battery" : " · 可切换到蓝牙查看电量";
+                value += English ? " · Check the low battery light or try Bluetooth" : " · 可看低电量灯，或切换蓝牙尝试读取";
             else if (device.Name.Length == 0)
                 value += English ? " · Fn+B on AULA S98 · Bluetooth on S100" :
                     " · 若为狼蛛 S98，按 Fn+B 看电量灯。若为 S100，可用蓝牙查看电量";
         }
         if (device is {Kind:DeviceKind.Earbuds,Name:"AULA G7",Connection:Connection.Receiver,
                 ShowReceiver:true,Percent:null} && last == null)
-            value += English ? " · No battery reading" : " · 暂无耳机电量";
+            value += English ? " · No battery reading. A slow red blink means low battery" :
+                " · 暂无耳机电量，红灯慢闪表示电量低";
+        if (device is {Kind:DeviceKind.Earbuds,Name:"HECATE G2",Connection:Connection.Receiver,
+                ShowReceiver:true,Percent:null} && last == null && UsbProfiles.HardwareId(device.Id) == "35BB:A009")
+            value += English ? " · No battery reading. For G2 Wireless 7.1 try Bluetooth" :
+                " · 暂无耳机电量，若为无线 7.1 版可尝试蓝牙";
         return $"{DeviceName(device)} · {value}";
     }
 

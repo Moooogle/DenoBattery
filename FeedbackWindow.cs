@@ -36,8 +36,8 @@ internal static class FeedbackWindow
                 "Crash or unexpected behavior", "Suggestion or other issue" }
             : new object[] { "设备没显示或认错了", "读不到电量", "电量不准确", "闪退或运行异常", "功能建议或其他问题" });
         category.SelectedIndex = 0;
-        var prompt = LabelAt(T("补充说明（选填，可写下设备型号和连接方式）",
-            "Details (optional, e.g. model and connection type)"), 103, 26);
+        var prompt = LabelAt(T("请描述问题、型号和连接方式（附诊断时可留空）",
+            "Issue, model and connection (optional with diagnostics)"), 103, 26);
         var message = new TextBox {
             Top = 132, Left = 22, Width = 440, Height = 94, MaxLength = 1200, Multiline = true,
             AcceptsReturn = true, ScrollBars = ScrollBars.Vertical, TabIndex = 1, AccessibleName = prompt.Text
@@ -81,12 +81,14 @@ internal static class FeedbackWindow
             }
         };
         FeedbackReport Current() => draft.Create(category.SelectedIndex, message.Text);
+        string? receipt = null;
         copy.Click += (_,_) => {
             var data = Current();
             try
             {
-                Clipboard.SetText($"{category.Text}\r\n{data.Message}\r\n{data.Diagnostics}".Trim());
-                status.Text = T("已复制所选内容。", "Copied the selected information.");
+                Clipboard.SetText(receipt ?? $"{category.Text}\r\n{data.Message}\r\n{data.Diagnostics}".Trim());
+                status.Text = receipt == null ? T("已复制所选内容。", "Copied the selected information.") :
+                    T($"已复制反馈编号 {receipt}。", $"Copied report number {receipt}.");
             }
             catch (Exception) { status.Text = T("剪贴板暂不可用。", "Clipboard unavailable."); }
         };
@@ -95,6 +97,13 @@ internal static class FeedbackWindow
         submit.Click += async (_,_) => {
             if (sending) return;
             var data = Current();
+            if (!data.HasDetails)
+            {
+                status.Text = T("请写一句问题描述，或自愿附带诊断。仅选择类型无法定位问题。",
+                    "Describe the issue or include diagnostics. A category alone is not enough.");
+                message.Focus();
+                return;
+            }
             sending = true;
             submit.Enabled = message.Enabled = category.Enabled = include.Enabled = close.Enabled = false;
             status.Text = T("正在发送…", "Sending…");
@@ -112,6 +121,8 @@ internal static class FeedbackWindow
             close.Enabled = true;
             if (result.StartsWith("#", StringComparison.Ordinal))
             {
+                receipt = result;
+                copy.Text = T("复制编号", "Copy number");
                 status.Text = T($"谢谢，反馈已收到，编号 {result}。", $"Thank you. Report {result} received.");
                 close.Focus();
                 return;

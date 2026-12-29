@@ -12,8 +12,15 @@
 ## 1.2.16 无线键盘
 
 - 迈从 G87 V2 与其他键盘共用 `3837:3033`。按[九个 HID 集合](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5237)识别键盘接收器。只有 MI_01 的产品名为 `MCHOSE G87 V2 2.4G`、其他产品名无冲突、0001:0000 双向均为无编号 65 字节报告时才查询。按[公开协议](https://github.com/wushuai0802/myfinder-device-battery/blob/main/engine/providers/mchose_glw_keyboard.py)只读活动配置索引及两段配置，核对命令、长度、偏移和电量范围。不更改配置，不记录配置内容。[其他项目的实机读数](https://github.com/wushuai0802/myfinder-device-battery/issues/3944)与电乃的离线模拟回放分开评价。
-- [GS3101T-PRO](https://github.com/wushuai0802/myfinder-device-battery/issues/4028) 与[狼途 T87](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 同用 `0C45:FEFE`，要求九集合及两个控制接口产品名一致。仅对匹配的 GS3101T-PRO 按[高斯驱动](https://ganss.driveall.cn/assets/layout-classic-ExAYBiru.js)的 GET_DEVICE_INFO 读取 FF60 双页，在两页回显正确、设备标识为 0C45:8009、模式为 2 且电量为 1–100 时采信。设备标识和模式为保守筛选条件，尚无该型号实机原始应答验证。T87 只补充型号识别。
+- [GS3101T-PRO](https://github.com/wushuai0802/myfinder-device-battery/issues/4028) 与[狼途 T87](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 同用 `0C45:FEFE`，要求九集合及两个控制接口产品名一致。仅对匹配的 GS3101T-PRO 按[高斯驱动](https://ganss.driveall.cn/assets/layout-classic-ExAYBiru.js)的 GET_DEVICE_INFO 读取 FF60 双页，在两页回显正确、设备标识为 0C45:8009、模式为 2 且电量为 1–100 时采信。设备标识和模式为保守筛选条件，尚无该型号实机原始应答验证。T87 从 1.2.19 起使用上文的独立匹配条件。
 - [K600S 采样](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/5066#issuecomment-8018537553)中 557 次读取的报告 06 不变，不能据此推断电量。[狼途 L98](https://github.com/wushuai0802/myfinder-device-battery/issues/4100) 与狼蛛 S98 也有相同的六集合，不能据此区分型号或套用电量命令。
+
+## 1.2.19 接收器与蓝牙验证记录
+
+- [狼途 T87 接口](https://github.com/wushuai0802/myfinder-device-battery/issues/4000) 与[原厂驱动](https://langtu.driveall.cn/assets/layout-classic-QUpyWhzQ.js)对照，仅接受 0C45:FEFE 九集合、两个控制接口名称均为 Langtu T87-2.4G、其他名称无冲突、MI_03 FF60 双向无编号 33 字节。按原厂 GET_DEVICE_INFO 读取两个 24 字节数据页。第一页面的 0C45:8006 和模式 2 为保守过滤条件，第二页地址及结束标记也要一致。已模拟错配、缺页、错页和无效电量，缺少该型号的实机回复。0C45:8006 也用于其他键盘。
+- [V83P 原始蓝牙读数及品牌更正](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3993#issuecomment-7054263997)仅用于蓝牙识别，不推断 USB 型号。系统读数冲突或同一容器混入不同蓝牙地址时不合并。电量服务只在已连接、地址相同且名称符合条件时读取。狼蛛 S98、S100 的蓝牙电量不会代替接收器电量。
+- [G2 无线 7.1](https://github.com/ferloom/Wireless-Device-Battery-Monitor/issues/1259)与 [G2 S](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3991) 共用 35BB:A009 三集合。按 MI_03 消费控制 3/0/0、2/2/16 及 FF02 双向 64 字节核对，标准电量无值才检查同一设备及容器的 Windows 电量。未发现可验证的厂商电量回复，不使用 A209 的命令。配对名 HECATE G2 Wireless 7.1 与 AULA-G7 仅在低功耗蓝牙连接下补查标准电池服务。
+- [Windows 手柄电池报告](https://learn.microsoft.com/en-us/windows/uwp/gaming/input-practices-for-games#get-the-state-of-the-battery)只补充单个无电量、硬件编号一致且读取前后槽位及对象稳定的手柄。粗略报告按极低、低、中等、充足显示，详细容量换算值标为近似。不会把有线状态当作满电。以上系统属性、蓝牙和手柄分支已离线回放，未在电乃实机上验证。
 
 ## 1.2.18 接收器验证记录
 
@@ -23,7 +30,7 @@
 
 ## 接收器的备用电量来源
 
-- [新盟 M75 的公开实机记录](https://github.com/youmikk/X-Battery/commit/9595038491ac7e8f4cb16e26ebf97b2b2359edf1)给出了完整的 99% 状态帧。仅对 0C45:FEFE、版本 0138、产品名 2.4G Dongle、单独 MI_03 的 FF60:0061 双向 33 字节无编号报告使用此路径。先校验电量，再查配对键盘身份 0C45:8006。身份不符不显示 M75 读数。身份回复用公开前缀和合成尾部回放。普通 SONiX 和共用状态页在原有超时内继续等待有效帧，避免把空页当作读取结束。
+- [新盟 M75 的公开实机记录](https://github.com/youmikk/X-Battery/commit/9595038491ac7e8f4cb16e26ebf97b2b2359edf1)给出了完整的 99% 状态帧。仅对 0C45:FEFE、版本 0138、产品名 2.4G Dongle、单独 MI_03 的 FF60:0061 双向 33 字节无编号报告使用此路径。先校验电量，再查配对键盘身份 0C45:8006。身份不符不显示读数。该配对编号也由其他键盘使用，1.2.19 起即使校验成功也不推断品牌。身份回复用公开前缀和合成尾部回放。普通 SONiX 和共用状态页在原有超时内继续等待有效帧，避免把空页当作读取结束。
 - Windows 未给出有效 BatteryLife 时，补查同一设备的 [BatteryPlusCharging](https://learn.microsoft.com/windows/win32/properties/props-system-devices-batterypluscharging)。只对该组合属性按 0–100、101–200 和 201 以上分区，忽略未知状态。狼蛛同布局的 FF01:FF01 四字节集合和 FA70 的 FF01:0000 八字节集合只补读 Windows 设备属性，绝不把短报告本身当百分比。组合属性已做全字节范围模拟，无法据此确认特定固件会提供该属性。
 - [S98 的同编号实测](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/blob/main/docs/aula_1a2c_7fff.md)中旋钮有输入时两个厂商集合都无推送。[RK61 电池码](https://github.com/xndrv/rk61/blob/main/BATTERY-TEST.md)来自键盘内部无线模块，未验证通过 FA70 的 USB 报告传回电脑，不换算百分比。HS6209 的链路帧和 SONiX 的回显、空值、校验失败及越界只记录固定诊断分类，不保留原始内容。
 
@@ -96,7 +103,7 @@
 - 前行者 E7 PRO（`A8A5:2255`）按产品名与接口区分 64 和 65 字节协议。部分固件始终返回 100%，64 字节 E7 暂不显示这个值，真实满电时也可能缺少读数。73% 为模拟回复。[设备记录](https://github.com/wushuai0802/myfinder-device-battery/issues/1997) · [协议](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/64b34d0edbbde8bab4440e606ced49ee2c56f811/src/drivers/ajazz_aj139.rs) · [固定满电问题](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/mchose.py#L1803-L1813)
 - `248D:5B5F` 核对型号与序号后读取鼠标电量，`1D57:FA65` 只监听已知格式的报告。V9 系列 `3837:600A` 仅查询 FF90 接口。[SC580SE](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/aula_sc580se.py) · [FA6x](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/fa6x_passive.py) · [V9](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/providers/mchose_headset.py)
 - 狼蛛 F99 同系列 `3554:FA09` 首次查询超时后尝试另一种请求。共享编号不足以确认 F99 的其他变体。小米 MK71 Pro 插线后尝试读取标准 HID 电量字段。宏碁 OKR232 同系列接收器匹配键盘接口时单独显示键盘状态，不套用鼠标电量。[F99 协议](https://github.com/ferloom/Wireless-Device-Battery-Monitor/blob/64b34d0edbbde8bab4440e606ced49ee2c56f811/src/drivers/aula.rs) · [接收器记录](https://github.com/wushuai0802/myfinder-device-battery/issues/2696)
-- 漫步者 HECATE G2 的 `35BB:A209`、`35BB:A009` 接口仅显示接收器状态，不向音效接口发电量命令。蓝牙连接的 G2、F99、MK71 Pro 和 OKR232 在 Windows 提供对应电量时按设备地址匹配。[G2 记录](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/research/receiver-followup-2026-12-14.md)
+- 漫步者 HECATE G2 的 `35BB:A209`、`35BB:A009` 接口不向音效端点发电量命令。A009 从 1.2.19 起也检查 Windows 的设备属性。蓝牙连接的 G2、F99、MK71 Pro 和 OKR232 在 Windows 提供对应电量时按设备地址匹配。[G2 记录](https://github.com/wushuai0802/myfinder-device-battery/blob/f6034ce379e8d934a1934c5ed575f803a5201f3d/engine/research/receiver-followup-2026-12-14.md)
 
 ## 1.2.3 新增范围与限制
 
