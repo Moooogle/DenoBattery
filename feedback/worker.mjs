@@ -55,7 +55,11 @@ async function githubFailure(stage, result) {
 }
 export async function handle(req, env, upstream = (url, init) => fetch(url, init)) {
   const url = new URL(req.url);
-  if (url.pathname === "/health" && req.method === "GET") return response(200,"Deno Feedback v1");
+  if (url.pathname === "/health" && req.method === "GET") {
+    const health = response(200,"Deno Feedback v1");
+    health.headers.set("X-Deno-Verification", "1");
+    return health;
+  }
   if (url.pathname !== "/v1/feedback") return response(404);
   if (req.method !== "POST") return response(405);
   if (req.headers.has("origin") || req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")

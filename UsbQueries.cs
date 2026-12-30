@@ -160,6 +160,12 @@ static partial class UsbQueries
                 return await DragonflyBattery(d,exchange);
             case BatteryProtocol.GlwKeyboard:
                 return await GlwBattery(d,exchange);
+            case BatteryProtocol.MchoseA7Pro:
+                if (d.Code!="5253:1021" || d.Profile.Model!="MCHOSE A7 Pro" || !UsbProfiles.A7Control(d.Port)) return null;
+                var a7Request=Frame(65,0x11,0xf9);
+                for (int i=2;i<21;i++) a7Request[i]=0xff;
+                var a7=await exchange(a7Request,b=>A7Level(b)!=null,500);
+                return a7==null ? null : A7Level(a7);
             case BatteryProtocol.HfdKeyboard:
                 return await KeyboardStatus(d,exchange);
             case BatteryProtocol.SonixRadio:

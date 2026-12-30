@@ -7,6 +7,12 @@ const send = (data=valid) => new Request(url,{method:"POST",headers:{"Content-Ty
 const ok = {limit: async () => ({success:true})};
 const env = {GITHUB_TOKEN:"fixture", REPOSITORY_ID:"23", SENDER:ok, TOTAL:ok};
 const info = {private:true,id:23,has_issues:true,full_name:"Moooogle/Deno-Feedback"};
+test("health advertises verification without changing the legacy body or contacting GitHub",async()=>{
+  const r=await handle(new Request(new URL("/health",url)),{},()=>assert.fail());
+  assert.equal(r.status,200);
+  assert.equal(r.headers.get("X-Deno-Verification"),"1");
+  assert.equal(await r.text(),"Deno Feedback v1");
+});
 test("optional diagnostics work without a description and are absent after revocation",()=>{
   const diagnostics = "0C45:FEFE  FF60:0061  33/33/0  MI_03\r\n" +
     "0C45:FEFE  Sonix  无有效读数 / no valid reply  reply=Rejected bytes=33 issue=NoValue";

@@ -12,7 +12,18 @@ static partial class DeviceReader
     static readonly Dictionary<string,long> SlowPolls = new(StringComparer.OrdinalIgnoreCase);
     static bool DeferCooldown(UsbTarget target) => target.Profile.Protocol is
         BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard
-        or BatteryProtocol.SonixRadio;
+        or BatteryProtocol.SonixRadio or BatteryProtocol.MchoseA7Pro;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput { public uint Size, Tick; }
+    [DllImport("user32.dll")]
+    static extern bool GetLastInputInfo(ref LastInput input);
+    internal static bool RecentlyActive(uint now,uint tick) => unchecked(now-tick)<30_000;
+    static bool UserActive()
+    {
+        var input=new LastInput { Size=8 };
+        return GetLastInputInfo(ref input) && RecentlyActive(unchecked((uint)DesktopRuntime.Milliseconds),input.Tick);
+    }
 
     internal static void RecordRequest(UsbTarget target, long now)
     {
@@ -23,7 +34,8 @@ static partial class DeviceReader
     {
         // Repeating a BlackShark wake-up can interrupt audio. Count failed attempts too.
         int interval = UsbProfiles.IsSlowAudio(target.Code) ? 300_000 :
-            target.Profile.Protocol == BatteryProtocol.Lingbao ? 60_000 :
+            target.Profile.Protocol == BatteryProtocol.GlwKeyboard && target.Port.Interface(2) ? 600_000 :
+            target.Profile.Protocol is BatteryProtocol.Lingbao or BatteryProtocol.MchoseA7Pro ? 60_000 :
             target.Code is "3554:FA09" or "2B89:0043" || target.Profile.Protocol is BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
                 or BatteryProtocol.HfdKeyboard or BatteryProtocol.Hs6219 or BatteryProtocol.DragonflyStatus or BatteryProtocol.GlwKeyboard ||
             target.Profile.Protocol == BatteryProtocol.SonixRadio || target.StandardInput ? 25_000 :
@@ -64,6 +76,8 @@ static partial class DeviceReader
             or BatteryProtocol.LeobogGm3 or BatteryProtocol.RogOmni or BatteryProtocol.Mk71 or BatteryProtocol.AulaWired
             ? [] : [target.Reading(null)];
         string path = target.Port.Path;
+        if (target.Profile.Protocol==BatteryProtocol.GlwKeyboard && target.Port.Interface(2) &&
+            NotificationReady!=null && !UserActive()) return new(missed,true,new(Issue:ProbeIssue.Cooldown));
         lock (Busy)
         {
             if (Busy.Contains(path)) return new(missed,true,new(Issue:ProbeIssue.Busy));
@@ -161,6 +175,9 @@ static partial class DeviceReader
                 current.InputLength == port.Input && current.OutputLength == port.Output && current.FeatureLength == 0;
         bool dragonfly = target.Profile.Protocol == BatteryProtocol.DragonflyStatus;
         bool glw = target.Profile.Protocol == BatteryProtocol.GlwKeyboard;
+        bool a7 = target.Profile.Protocol == BatteryProtocol.MchoseA7Pro;
+        if ((a7 || glw && port.Interface(2)) &&
+            !ProductName(handle).Trim().Equals(port.Product.Trim(),StringComparison.OrdinalIgnoreCase)) return false;
         bool radio = target.Profile.Protocol == BatteryProtocol.SonixRadio;
         if (target.Profile.Model == "Langtu T87" &&
             !ProductName(handle).Equals("Langtu T87-2.4G",StringComparison.OrdinalIgnoreCase)) return false;
@@ -171,7 +188,7 @@ static partial class DeviceReader
             BatteryProtocol.InphicSle => 6, BatteryProtocol.BetopKp70C => 2, BatteryProtocol.ByPush => 19,
             _ => 0
         };
-        if (report == 0 && !dragonfly && !glw && !radio && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
+        if (report == 0 && !dragonfly && !glw && !a7 && !radio && !(target.Profile.Protocol == BatteryProtocol.HfdKeyboard &&
             (target.Profile.Model is "AJAZZ AK820MAX" or "GS3101T-PRO" or "Langtu T87" || port.Output == 65))) return true;
         if (!HidD_GetPreparsedData(handle,out var data)) return false;
         try
@@ -184,7 +201,9 @@ static partial class DeviceReader
                         glw ? GlwField(field) : ByteReport(field,0,port.Output));
             }
             if (HidP_GetCaps(data,out var caps) != HidSuccess || caps.UsagePage != port.Page || caps.Usage != port.Usage ||
-                caps.InputLength != port.Input || caps.OutputLength != port.Output || caps.FeatureLength != 0) return false;
+                caps.InputLength != port.Input || caps.OutputLength != port.Output || caps.FeatureLength != (a7 ? 65 : 0)) return false;
+            if (a7) return UsbProfiles.A7Control(port) && caps.FeatureButtons==0 &&
+                HasReport(data,FeatureReport,caps.FeatureValues,0x11,21);
             if (report != 0)
                 return caps.InputButtons == 0 && HasReport(data,InputReport,caps.InputValues,report,port.Input) &&
                     (target.Passive || caps.OutputButtons == 0 && HasReport(data,1,caps.OutputValues,report,port.Output));
@@ -218,10 +237,12 @@ static partial class DeviceReader
                         or BatteryProtocol.WlMouse or BatteryProtocol.Avnera or BatteryProtocol.Stinger
                         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux
                         or BatteryProtocol.Dareu or BatteryProtocol.Nano8K or BatteryProtocol.LeobogGm3
-                        or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature or BatteryProtocol.AulaWired
+                        or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature or BatteryProtocol.AulaWired or BatteryProtocol.MchoseA7Pro
                         ? 0u : 0xc0000000u;
                     feature = CreateFileW(device.Port.Path, access, 3, 0, 3, 0, 0);
                     if (feature.IsInvalid) { observation?.Fail(ProbeIssue.OpenFailed); throw new IOException(); }
+                    if (device.Profile.Protocol==BatteryProtocol.MchoseA7Pro && !VerifiedReports(feature,device))
+                    { observation?.Fail(ProbeIssue.Descriptor); throw new IOException(); }
                     if (device.Listener == null) return;
                 }
                 bool listen = device.Passive || device.Listener != null;
@@ -261,6 +282,8 @@ static partial class DeviceReader
         {
             if (feature != null)
             {
+                if (target.Profile.Protocol==BatteryProtocol.MchoseA7Pro && request!=null)
+                    RecordRequest(target,Stopwatch.GetTimestamp()/Math.Max(1L,Stopwatch.Frequency/1000));
                 if (target.Profile.Protocol == BatteryProtocol.AulaWired) await Task.Delay(15);
                 if (request == null || !HidD_SetFeature(feature, request, request.Length))
                 {
@@ -270,7 +293,8 @@ static partial class DeviceReader
                 if (stream == null)
                 {
                     var timer = Stopwatch.StartNew();
-                    for (int attempt = 0; attempt < 12 && timer.ElapsedMilliseconds < milliseconds; attempt++)
+                    int attempts=target.Profile.Protocol==BatteryProtocol.MchoseA7Pro ? 2 : 12;
+                    for (int attempt = 0; attempt < attempts && timer.ElapsedMilliseconds < milliseconds; attempt++)
                     {
                         int delay = target.Profile.Protocol switch
                         {
@@ -278,6 +302,7 @@ static partial class DeviceReader
                             BatteryProtocol.WlMouse or BatteryProtocol.Avnera => 100,
                             BatteryProtocol.Stinger => 50,
                             BatteryProtocol.MchoseG87 => 25,
+                            BatteryProtocol.MchoseA7Pro => 90,
                             BatteryProtocol.AulaWired => 30,
                             BatteryProtocol.XcFeature => 20,
                             BatteryProtocol.LeobogGm3 => 30,

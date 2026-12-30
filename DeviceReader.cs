@@ -87,7 +87,7 @@ static partial class DeviceReader
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
             bool g2 = id is "35BB:A209" or "35BB:A009";
-            bool shared = id is "0E6A:0110" or "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033";
+            bool shared = id is "0E6A:0110" or "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033" or "5253:1021";
             if (id == null || code == null && !usbOnly && !g2 && !shared && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
@@ -193,11 +193,11 @@ static partial class DeviceReader
                 }
                 continue;
             }
-            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70" or "3837:3033") &&
+            if (group.First().Code is not ("1A2C:7FFF" or "391D:1A37" or "2B89:0043" or "25A7:FA70" or "3837:3033" or "5253:1021") &&
                 devices.Any(d => d.Id.Equals(id,StringComparison.OrdinalIgnoreCase))) continue;
             var collections = group.Select(x => x.Port).ToArray();
             var device = UsbProfiles.SharedInput(group.First().Code, id, collections);
-            if (device == null || group.First().Code == "2B89:0043" &&
+            if (device == null || group.First().Code is "2B89:0043" or "5253:1021" &&
                 candidates.TryGetValue(id,out var prior) && prior.Kind == DeviceKind.Keyboard)
             {
                 diagnostic($"{group.First().Code}  接口不匹配或不唯一 / skipped");
@@ -236,7 +236,7 @@ static partial class DeviceReader
                 audioSnapshot.Port.Path == target.Port.Path)
                 fallbacks[target] = audioSnapshot;
         }
-        foreach (var group in sharedPorts.Where(x => x.Code is "391D:1A37" or "3837:3033")
+        foreach (var group in sharedPorts.Where(x => x.Code is "391D:1A37" or "3837:3033" or "5253:1021")
             .GroupBy(x => x.Parent,StringComparer.OrdinalIgnoreCase))
         {
             string id = "usb:" + group.Key;
@@ -246,6 +246,10 @@ static partial class DeviceReader
             {
                 ("391D:1A37",DeviceKind.Mouse) => DragonflyTarget(device,collections),
                 ("3837:3033",DeviceKind.Keyboard) => UsbProfiles.GlwTarget(device,collections),
+                ("5253:1021",DeviceKind.Mouse) when device.Name=="MCHOSE A7 Pro" &&
+                    UsbProfiles.SharedInput("5253:1021",id,collections)==device =>
+                    new UsbTarget("5253:1021",new(BatteryProtocol.MchoseA7Pro,device.Name),
+                        collections.Single(UsbProfiles.A7Control),InputId:id),
                 _ => null
             };
             if (vendor == null) continue;
@@ -371,6 +375,10 @@ static partial class DeviceReader
             if (target.InputId != null && result.Length != 0)
                 devices.RemoveAll(d => d.Id.Equals(target.InputId, StringComparison.OrdinalIgnoreCase));
             devices.AddRange(result);
+            if (sample.Deferred && sample.Evidence.Issue==ProbeIssue.Cooldown)
+                for (int i=0;i<devices.Count;i++)
+                    if (!devices[i].HasReading && devices[i].Id.Equals(target.InputId ?? target.Port.Path,StringComparison.OrdinalIgnoreCase))
+                        devices[i]=devices[i] with {PollSkipped=true};
         }
         await FillReceiverLevels(devices,windowsSources,container,readWindows,diagnostic,readHid);
     }

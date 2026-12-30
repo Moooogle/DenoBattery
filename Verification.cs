@@ -123,9 +123,11 @@ internal sealed class CheckJob
             else { tail=0; absent=0; }
         }
         last=ms;
-        samples++;
         var matches=raw.Where(d=>d.Id.Length!=0 && d.Kind.ToString()==Target &&
             d.Connection!=Connection.BuiltIn && (Binding=="" || LocalKey(d.Id)==Binding)).ToArray();
+        // A rate-limited scan has no new evidence, even if the panel still shows history.
+        if (matches.Length==1 && matches[0].PollSkipped) { previous=null; return; }
+        samples++;
         bool fresh=false;
         if (matches.Length==1)
         {

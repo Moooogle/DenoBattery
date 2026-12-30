@@ -9,6 +9,7 @@ record BatteryDevice(string Id, string Name, DeviceKind Kind, int? Percent,
     Connection Connection = Connection.Device, ReadingAge Age = ReadingAge.Current, bool Estimated = false,
     bool ShowReceiver = false, ChargeBand? Band = null)
 {
+    internal bool PollSkipped { get; init; }
     public string Level(int value) => (Estimated ? "~" : "") + value + "%";
     public bool HasReading => Percent.HasValue || Band.HasValue;
     public bool Low => Live && (Percent <= WidgetState.LowLimit || Band is ChargeBand.Empty or ChargeBand.Critical or ChargeBand.Low);

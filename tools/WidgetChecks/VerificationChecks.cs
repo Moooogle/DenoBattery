@@ -79,6 +79,12 @@ static class VerificationChecks
         check(Measure(i=>[new("xinput:1","",DeviceKind.Gamepad,78)],new("Gamepad","xinput:1","")).Outcome=="candidate",
             "手柄槽位复用不证明同一实体");
         var shortScan=Job();
+        var limited=Job();
+        for (int i=0;i<=20;i++)
+            Sample(limited,i,[i%10==0 ? keyboard : keyboard with {Percent=null,PollSkipped=true}]);
+        check(limited.Result==null,"限频跳过的轮次不能凑成十次采样");
+        for (int i=21;i<=27;i++) Sample(limited,i,[keyboard]);
+        check(limited.Result?.Outcome=="reading","限频轮次不计为间歇读数");
         for(int i=0;i<100;i++) shortScan.Observe(newer,now,i*1000,[keyboard],[keyboard]);
         shortScan.Observe(newer,now,800_000,[keyboard],[keyboard]);
         check(shortScan.Result==null,"密集重试和休眠间隔不计作长期验证");

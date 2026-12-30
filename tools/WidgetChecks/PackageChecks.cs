@@ -23,6 +23,11 @@ static class PackageChecks
                 if (name == "DenoBattery" && (reference.Flags & AssemblyFlags.WindowsRuntime) != 0 &&
                     dependency is "Windows.Foundation.FoundationContract" or "Windows.Foundation.UniversalApiContract")
                     continue;
+                // ProtectedData is provided by the Windows .NET Framework 4.8 installation.
+                if (name=="DenoBattery" && dependency=="System.Security" &&
+                    reference.Version==new Version(4,0,0,0) &&
+                    Convert.ToHexString(meta.GetBlobBytes(reference.PublicKeyOrToken))=="B03F5F7F11D50A3A" &&
+                    !binaries.ContainsKey(dependency)) continue;
                 if (binaries.TryGetValue(dependency, out var dll))
                 {
                     if (AssemblyName.GetAssemblyName(dll).Version != reference.Version)

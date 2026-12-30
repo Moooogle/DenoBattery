@@ -10,7 +10,7 @@ enum BatteryProtocol
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
-    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard, SonixRadio
+    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard, SonixRadio, MchoseA7Pro
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -39,7 +39,7 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
         or BatteryProtocol.Sprime or BatteryProtocol.Ninjutso or BatteryProtocol.Delux or BatteryProtocol.Dareu
         or BatteryProtocol.LeobogGm3 or BatteryProtocol.MchoseG87 or BatteryProtocol.XcFeature
-        or BatteryProtocol.AulaWired || Listener != null;
+        or BatteryProtocol.AulaWired or BatteryProtocol.MchoseA7Pro || Listener != null;
     public BatteryDevice Reading(int? level)
     {
         var name = Profile.Model;
@@ -54,8 +54,8 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
         if (Profile.Protocol == BatteryProtocol.InphicSle)
             return new(Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
-        if (Profile.Protocol == BatteryProtocol.GlwKeyboard)
-            return new(InputId ?? Port.Path,name,DeviceKind.Keyboard,level,Connection.Receiver,ShowReceiver: !level.HasValue);
+        if (Profile.Protocol is BatteryProtocol.GlwKeyboard or BatteryProtocol.MchoseA7Pro)
+            return new(InputId ?? Port.Path,name,Profile.Kind,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol == BatteryProtocol.DragonflyStatus)
             return new(InputId ?? Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol is BatteryProtocol.ByPush or BatteryProtocol.Hs6219 or BatteryProtocol.Lingbao or BatteryProtocol.HfdKeyboard ||
@@ -163,12 +163,16 @@ static partial class UsbProfiles
             One(3,0xff02,2,65,65) && One(4,12,1,16,16) &&
             ports.All(p=>p.Product.Trim().Equals("AULA-G7",StringComparison.OrdinalIgnoreCase)))
             return new(id,"AULA G7",DeviceKind.Earbuds,null,Connection.Receiver,ShowReceiver:true);
+        if (code=="5253:1021" && ports.Length==5 && One(0,1,2,8) && One(1,1,6,11,2) && One(1,12,1,3) &&
+            One(2,0xff0b,0x104,61,61,61) && One(2,0xff01,1,65,65,65) && ports.Any(A7Control) &&
+            ports.All(p=>string.IsNullOrWhiteSpace(p.Product) || A7Name(p.Product)))
+            return new(id,"MCHOSE A7 Pro",DeviceKind.Mouse,null,Connection.Receiver,ShowReceiver:true);
         if (code == "3837:3033" && ports.Length == 9 && One(0,1,6,9,2) && One(1,1,0,65,65) &&
             One(2,0xff31,0x74,65,65) && One(3,0xff70,0x71,65,65) && One(4,12,1,3) &&
             One(4,1,128,3) && One(4,1,12,2) && One(4,1,6,16,2) && One(5,1,2,8))
         {
-            bool known = ports.Any(GlwControl) && ports.All(p => string.IsNullOrWhiteSpace(p.Product) || GlwName(p));
-            return new(id,known ? "MCHOSE G87 V2" : "",DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
+            var model=GlwModel(ports);
+            return new(id,model,DeviceKind.Keyboard,null,Connection.Receiver,ShowReceiver:true);
         }
         if (code == "25A7:FA70" && ports.Length == 9 && One(0,1,6,9,2) && One(1,1,2,8) &&
             One(1,0xff01,0,8) && One(1,0xff02,2,0,0,8) && One(1,12,1,3) && One(1,1,128,2) &&

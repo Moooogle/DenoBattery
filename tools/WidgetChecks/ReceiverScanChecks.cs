@@ -24,7 +24,7 @@ static partial class UsbChecks
                     {
                         g7 => "AULA-G7", vt3 => "Rapoo Gaming Device",
                         green => "UGREEN Receiver", vgn => "Dragonfly F1 V2 Pro+",
-                        glw => "MCHOSE G87 V2 2.4G",
+                        glw => "MCHOSE G87 V2 2.4G", "5253:1021" => "MCHOSE A7 Pro",
                         compx => "2.4G Wireless Receiver", aula => "2.4G Wireless Device", _ => ""
                     };
                     string path = @"HID#VID_" + code.Replace(":","&PID_") + $"&MI_{mi:X2}&Col{++index:X2}#fixture";
@@ -33,6 +33,10 @@ static partial class UsbChecks
                 }
                 switch (code)
                 {
+                    case "5253:1021":
+                        Add(0,1,2,8); Add(1,1,6,11,2); Add(1,12,1,3);
+                        Add(2,0xff0b,0x104,61,61,61); Add(2,0xff01,1,65,65,65);
+                        break;
                     case glw:
                         Add(0,1,6,9,2); Add(1,1,0,65,65); Add(2,0xff31,0x74,65,65);
                         Add(3,0xff70,0x71,65,65); Add(4,12,1,3); Add(4,1,128,3);
@@ -112,6 +116,17 @@ static partial class UsbChecks
         profileReply[41]=0x80|37;
         var tailRead=Packet(65,0,0x55,5,0,0,8,248);
         var tailReply=Packet(65,0,0xaa,5,0,0,8,248);
+        // Orrick-oss/BatteryMonitor protocol.rs capture. K99 payload is synthetic.
+        var a7Frame=Hex("11 06 53 52 10 00 05 04 07 04 09 4C 00 4C 00 00 00 00 00 00 00");
+        var a7Request=Packet(65,0x11,0xf9);
+        Array.Fill(a7Request,(byte)255,2,19);
+        var k99Read=Packet(65,0,0x55,5,0,56,56);
+        byte[] K99(byte level)
+        {
+            var data=Packet(65,0,0xaa,5,0,0,56,0,0,0,1);
+            data[41]=level; data[4]=(byte)(57+level);
+            return data;
+        }
         BatteryDevice[] Scan(DeviceReader.ReceiverInventory scan,int? standard=null,int? os=null,bool deferred=false,
             Func<string,int?>? osReading=null,Func<HidPort,string,Guid,DeviceReader.HidBattery?>? child=null,
             int? snapshotLevel=null)
@@ -153,6 +168,10 @@ static partial class UsbChecks
                 {
                     BatteryProtocol.Rapoo when target.Code==vt3 && target.Passive && q==null => [status07],
                     BatteryProtocol.Fa65 when q==null => [Packet(5,3,0x10,0x40,1,63)],
+                    BatteryProtocol.MchoseA7Pro when target.Feature && target.Port.Is(0xff01,1) &&
+                        q!.SequenceEqual(a7Request) => [Packet(65,a7Frame)],
+                    BatteryProtocol.GlwKeyboard when target.Port.Is(0xff31,0x74) &&
+                        q!.SequenceEqual(k99Read) => [K99(36)],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(baseRead) => [baseReply],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(profileRead) => [profileReply],
                     BatteryProtocol.GlwKeyboard when q!.SequenceEqual(tailRead) => [tailReply],
@@ -387,6 +406,32 @@ static partial class UsbChecks
             UsbProfiles.SharedInput(g7,Row(g7),[g7Ports[0],g7Ports[1] with {Path="hid&mi_02"}])==null &&
             UsbProfiles.Match(g7,g7Ports)==null,"G7 不套用 Pro 协议，缺集合、错接口或长度不符不识别");
         var mixed = Make(glw,mouse65);
+        var pair99=Make(glw,"5253:1021");
+        for(int i=0;i<9;i++) pair99.Shared[i]=(glw,Parent(glw),pair99.Shared[i].Port with {Product="MCHOSE K99 V3 2.4G"});
+        var ports99=pair99.Shared.Take(9).Select(x=>x.Port).ToArray();
+        var portsA7=pair99.Shared.Skip(9).Select(x=>x.Port).ToArray();
+        var k99=UsbProfiles.GlwTarget(UsbProfiles.SharedInput(glw,Row(glw),ports99)!,ports99)!;
+        var both=Scan(pair99);
+        check(both[0] is {Name:"MCHOSE A7 Pro",Percent:76} && both[1] is {Name:"MCHOSE K99 V3",Percent:36} &&
+            calls.Count==2 && k99.Port.Interface(2),"迈从双接收器隔离，A7 Pro 公开帧和 K99 V3 合成帧");
+        check(Replay(k99,(k99Read,K99(0)))==0 && Replay(k99,(k99Read,K99(228)))==100 &&
+            Replay(k99,(k99Read,K99(101)))==null && Replay(k99,(k99Read,Alter(K99(36),4,0)))==null &&
+            Replay(k99,(k99Read,Alter(K99(36),2,3)))==null && Replay(k99,(k99Read,K99(36)[..64]))==null,
+            "K99 V3 电量边界、充电位、静态页、校验和及短帧");
+        DeviceReader.RecordRequest(k99,100);
+        check(!DeviceReader.CanPoll(k99,600099) && DeviceReader.CanPoll(k99,600100) &&
+            DeviceReader.RecentlyActive(10,uint.MaxValue-5) && !DeviceReader.RecentlyActive(30000,0),
+            "键盘十分钟限频与输入空闲跨计时器回绕");
+        check(UsbProfiles.SharedInput(glw,"id",[ports99[0] with {Product="MCHOSE G87 V2 2.4G"},..ports99[1..]])?.Name=="" &&
+            UsbProfiles.SharedInput("5253:1021","id",[portsA7[0] with {Product="MCHOSE A7"},..portsA7[1..]])==null &&
+            UsbProfiles.SharedInput("5253:1021","id",portsA7[1..])==null &&
+            !UsbProfiles.A7Control(portsA7[3]),"迈从冲突名称、缺集合和错误接口不查询");
+        var inverted=a7Frame.Select((v,i)=>i==0?v:(byte)~v).ToArray();
+        check(UsbQueries.A7Level(inverted)==76 && UsbQueries.A7Level(a7Frame)==76 &&
+            UsbQueries.A7Level(Alter(a7Frame,11,0))==0 && UsbQueries.A7Level(Alter(a7Frame,11,101))==null &&
+            UsbQueries.A7Level(Alter(a7Frame,10,0))==null && UsbQueries.A7Level(Alter(a7Frame,2,0))==null &&
+            UsbQueries.A7Level(a7Request)==null && UsbQueries.A7Level(a7Frame[..20])==null &&
+            UsbQueries.A7Level(Alter(Packet(65,a7Frame),64,1))==null,"A7 Pro 正反码和零值，排除回显、断联、错页和异常填充");
         var internalPorts = Make(internalKb).Shared.Select(x=>x.Port).ToArray();
         var layout = mixed.Shared.Select(x=>x.Port).ToArray();
         var named = UsbProfiles.SharedInput(glw,Row(glw),layout)!;

@@ -100,6 +100,8 @@ sealed class FeedbackReport
         ("0C45:FEFE", "GS3101T-PRO") => "GS3101T-PRO",
         ("0C45:FEFE", "XINMENG M75") => "XINMENG M75",
         ("3837:3033", "MCHOSE G87 V2") => "MCHOSE G87 V2",
+        ("3837:3033", "MCHOSE K99 V3") => "MCHOSE K99 V3",
+        ("5253:1021", "MCHOSE A7 PRO") => "MCHOSE A7 Pro",
         ("0C45:FEFE", "AJAZZ AK980 PRO") => "AJAZZ AK980 PRO",
         ("0C45:FEFE", "AJAZZ AK820MAX") => "AJAZZ AK820MAX",
         ("7768:642C", "INPHIC") => "Inphic",
