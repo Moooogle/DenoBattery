@@ -266,6 +266,15 @@ static class UpdateChecks
             var reference = Path.Combine(temp.FullName, "reference");
             PortableUpdate.Unpack(old, File.ReadAllBytes(Path.Combine(source, old.Archive)), root);
             PortableUpdate.Unpack(feed, File.ReadAllBytes(Path.Combine(site, feed.Archive)), reference);
+            if (feed.Version==UpdateFeed.Current && old.Version==feed.Patches.Max(p=>Version.Parse(p.from)))
+            {
+                var startup=Directory.CreateDirectory(Path.Combine(temp.FullName,"仅有主程序")).FullName;
+                File.Copy(Path.Combine(reference,PortableUpdate.Exe),Path.Combine(startup,PortableUpdate.Exe));
+                UpdateFeed.RepairStartup(startup,new TraceTransfer(),default,http).GetAwaiter().GetResult();
+                check(PortableUpdate.Files.Where(LaunchDiagnostics.IsStartupFile).All(name=>
+                    File.ReadAllBytes(Path.Combine(startup,name)).SequenceEqual(File.ReadAllBytes(Path.Combine(reference,name)))),
+                    "在线同版本修复从单独的主程序补齐启动文件，逐字节匹配正式 ZIP");
+            }
             feed.DownloadAndPrepare(new TraceTransfer(), default, bytes => {
                 check(bytes.Length == patch.size, $"直连取得补丁 {bytes.Length} 字节，无整包回退");
                 PortableUpdate.Unpack(feed, bytes, Path.Combine(work, "new"), root, old.Version);

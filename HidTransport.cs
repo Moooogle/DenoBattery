@@ -68,7 +68,7 @@ static partial class DeviceReader
         // One-shot VT3 diagnostics still need a bounded wait for the first report.
         if (target.UseNotifications(NotificationReady != null))
         {
-            var reading = target.Reading(NotificationLevel(target,out var evidence));
+            var reading = NotificationReading(target,out var evidence);
             return new([reading], Evidence: evidence);
         }
         bool shared = target.Profile.Protocol == BatteryProtocol.HidPlus;
@@ -170,6 +170,10 @@ static partial class DeviceReader
     static bool VerifiedReports(SafeFileHandle handle, UsbTarget target)
     {
         var port = target.Port;
+        if (target.Profile.Protocol==BatteryProtocol.Semico)
+            return target.Code=="1A2C:8FFF" && port.Interface(0) && port.Is(0xff02,2) && target.Passive &&
+                TryCaps(handle,out var live) && live.UsagePage==0xff02 && live.Usage==2 &&
+                live.InputLength==65 && live.OutputLength==65 && live.FeatureLength==0;
         if (target.Code == "24AE:1462" && target.Profile.Protocol == BatteryProtocol.Rapoo)
             return TryCaps(handle,out var current) && port.Is(current.UsagePage,current.Usage) &&
                 current.InputLength == port.Input && current.OutputLength == port.Output && current.FeatureLength == 0;

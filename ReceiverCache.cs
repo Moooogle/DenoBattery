@@ -22,7 +22,8 @@ static class ReceiverCache
     {
         foreach (var device in raw)
         {
-            if (device.Connection != Connection.Receiver || device.Kind == DeviceKind.Earbuds) continue;
+            if (device.Connection != Connection.Receiver || device.Kind is DeviceKind.Earbuds or DeviceKind.SharedReceiver ||
+                UsbProfiles.HardwareId(device.Id)=="1A2C:8FFF") continue;
             try
             {
                 using var hash = SHA256.Create();

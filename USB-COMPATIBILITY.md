@@ -2,6 +2,16 @@
 
 本次针对 2.4 GHz 接收器和少量有线充电模式。电乃独立实现读取，运行时不依赖 BatteryHub、厂商管理软件或联网服务。Windows 的蓝牙电量、有线键鼠和笔记本内置键盘的连接状态单独处理。
 
+## 1A2C:8FFF 键鼠接收器
+
+同一组八个 HID 集合见于 [多彩 M400](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3916)、[Redragon Shiva Pro 98](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/3077) 和 [Griffin Pro](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/issues/2428)。电乃核对同一接收器的完整布局后，只在 MI_00 的 FF02:0002 双向 65 字节集合监听推送，不发送厂商查询。另查设备声明的标准电量字段和同一物理设备的 Windows 属性。
+
+- [AK820 Max Plus](https://github.com/MoFeng2223/BrimDeck/issues/613) 的无线样本为 0E 页、66%，[X98](https://github.com/alexandrewillame/shark-deck/blob/main/docs/protocol/keyboard-shinetek.md) 也会主动推送。仅对匹配的 0E 状态显示键盘电量。
+- [雷神 ML7](https://github.com/s0ng1v/Octans/pull/255) 的 FD 页样本为鼠标 81%，作者随后说明单次 BC 查询失败。[AOC GKM100](https://github.com/wushuai0802/myfinder-device-battery/issues/1678) 的同页读数却来自键盘。FD 页只显示为“键鼠接收器”，不据此判定鼠标型号、配对或修复结果。
+- 仅接受带零报告编号、AA 55 CC 33 前缀、无线状态 1、标志 0 或 1、数值 1 至 100 的相应状态帧。[USB 模式 3](https://github.com/MoFeng2223/BrimDeck/issues/614)、断开或超过 15 秒未刷新时不再沿用推送值。无有效值时仅表示接收器已插入。
+
+测试用公开报文前缀补零至 65 字节，核对错页、断开、过期、接口不符及多设备共存。回放不能证明所有同编号固件都推送电量。
+
 ## 如何理解测试结果
 
 - 电乃的电量协议表包含 355 个 USB 硬件编号。同一产品可能有多个编号，多个品牌也可能共用一个编号。

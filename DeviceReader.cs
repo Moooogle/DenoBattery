@@ -87,7 +87,7 @@ static partial class DeviceReader
             var code = UsbProfiles.Identify(path);
             var id = code ?? UsbProfiles.HardwareId(path);
             bool g2 = id is "35BB:A209" or "35BB:A009";
-            bool shared = id is "0E6A:0110" or "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033" or "5253:1021";
+            bool shared = id is "0E6A:0110" or "1915:1025" or "B6A4:4001" or "1A2C:7FFF" or "1A2C:8FFF" or "391D:1A37" or "25A7:FA70" or "2B89:0043" or "3837:3033" or "5253:1021";
             if (id == null || code == null && !usbOnly && !g2 && !shared && !inputIds.Contains(id) && !compositeIds.Contains(id)) continue;
             using var inspect = CreateFileW(path, 0, 3, 0, 3, 0, 0);
             if (inspect.IsInvalid || !TryCaps(inspect, out var caps))
@@ -206,12 +206,22 @@ static partial class DeviceReader
             RemoveInputFallback(devices,group.Key);
             devices.Add(device);
             candidates[id] = device;
-            if (group.First().Code is "1A2C:7FFF" or "25A7:FA70" or "2B89:0043" or "0E6A:0110")
+            if (group.First().Code is "1A2C:7FFF" or "1A2C:8FFF" or "25A7:FA70" or "2B89:0043" or "0E6A:0110")
                 windowsSources.Add(new(group.Key,device.Id,device.Kind,collections));
+            if (device.Kind==DeviceKind.SharedReceiver)
+            {
+                var port=collections.Single(p=>p.Interface(0) && p.Is(0xff02,2));
+                var passive=new UsbTarget("1A2C:8FFF",new(BatteryProtocol.Semico,"",device.Kind),port,InputId:id);
+                targets.Add(passive);
+                if (StandardTarget(passive.Code,device,standard.Where(s=>s.Parent.Equals(group.Key,StringComparison.OrdinalIgnoreCase))
+                    .Select(s=>(s.Port,s.Type))) is { } standardInput) fallbacks[passive]=standardInput;
+            }
         }
         // A descriptor can advertise a battery value that never answers.
         // Keep the validated vendor path as a fallback on that same parent.
-        foreach (var group in standard.Where(x => x.Code is not ("0C45:FEFE" or "1EA7:0066")).GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
+        foreach (var group in standard.Where(x => x.Code is not ("0C45:FEFE" or "1EA7:0066") &&
+            !(x.Code=="1A2C:8FFF" && candidates.TryGetValue("usb:"+x.Parent,out var shared) && shared.Kind==DeviceKind.SharedReceiver))
+            .GroupBy(x => x.Parent, StringComparer.OrdinalIgnoreCase))
         {
             if (!candidates.TryGetValue("usb:" + group.Key,out var input)) continue;
             var fields = group.Select(x => (x.Port,x.Type)).ToArray();

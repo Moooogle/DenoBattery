@@ -23,7 +23,7 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
     public static WidgetState From(BatteryDevice[] devices, BatteryDevice[] previous)
     {
         var rows = ((DeviceKind[])Enum.GetValues(typeof(DeviceKind)))
-            .Where(kind => kind != DeviceKind.Gamepad)
+            .Where(kind => kind is not (DeviceKind.Gamepad or DeviceKind.SharedReceiver))
             .Where(kind => kind != DeviceKind.Earbuds || devices.Any(d => d.Kind == kind &&
                 (d.Connection != Connection.Receiver || d.Percent.HasValue || d.ShowReceiver)))
             .Select(kind => devices.Where(d => d.Kind == kind)
@@ -34,6 +34,12 @@ sealed record WidgetState(BatteryDevice[] Rows, Mood Mood, int OnlineCount)
             ?? new BatteryDevice("", "", kind, null))
             .Concat(devices.Where(d => d.Kind == DeviceKind.Gamepad && d.Online)
                 .OrderBy(d => d.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
+        // Use an empty slot only. A shared receiver never stands in for a known
+        // peripheral or confirms the identity of a missing mouse or keyboard.
+        int free=Array.FindIndex(rows,d=>d.Id.Length==0 && d.Kind is DeviceKind.Mouse or DeviceKind.Keyboard);
+        if (free>=0 && devices.Where(d=>d.Kind==DeviceKind.SharedReceiver)
+            .OrderByDescending(d=>d.HasReading).ThenBy(d=>d.Id,StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } shared)
+            rows[free]=shared;
         // Only a new reading for the same device can count as recovery.
         var mood = rows.Any(d => d.Low) ? Mood.Low
             : rows.All(d => !d.Live || !d.HasReading) ? Mood.Unknown

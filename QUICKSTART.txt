@@ -4,7 +4,10 @@ Quit the older copy from the system tray. Extract the entire ZIP to a new folder
 Keep DenoBattery.exe, its config file and the DLLs together.
 Requires Windows x64 with .NET Framework 4.8 or 4.8.1. No .NET 10 installation is needed.
 Run DenoBattery.exe for live readings. Run Demo.cmd to try simulated devices.
-If startup fails, choose Yes to view the latest error in %LOCALAPPDATA%\DenoBattery\startup.log.
+If startup files are missing, extract the full ZIP or choose Repair online.
+Deno checks the signed manifest and executable for this version before
+adding missing libraries and configuration. It never replaces existing files.
+For other startup errors, choose Yes to view %LOCALAPPDATA%\DenoBattery\startup.log.
 If there is no dialog, run Support\Check-Startup.cmd. Review the local report
 before sharing it. Windows crash details may include your folder paths.
 

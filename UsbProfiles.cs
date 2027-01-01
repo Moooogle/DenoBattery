@@ -10,7 +10,7 @@ enum BatteryProtocol
     Aerox, Rival, NovaPro, Nova, Arctis, Cloud3, Cloud3S, Cloud2, CloudAlpha, Stinger, StandardHid,
     Msi, Hs6209, Sprime, Ninjutso, Delux, Dareu, Sc580, Hero68, Evision, Nano8K, Moondrop, McAudio, Jabra, Rawm,
     LeobogGm3, RogOmni, MchoseG87, EposH3, Yjx, XcMouse, XcFeature, Fa65, Mk71, AulaWired,
-    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard, SonixRadio, MchoseA7Pro
+    Hs6219, Lingbao, HfdKeyboard, DragonflyStatus, InphicSle, BetopKp70C, ByPush, GlwKeyboard, SonixRadio, MchoseA7Pro, Semico
 }
 
 record HidPort(string Path, int Page, int Usage, int Input, int Output, int Feature, string Product = "")
@@ -30,10 +30,11 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
     string? InputId = null, bool StandardInput = false, bool LingbaoLayout = false)
 {
     public bool Passive => Profile.Protocol is BatteryProtocol.Rapoo or BatteryProtocol.Solakaka or BatteryProtocol.Fa65
-        or BatteryProtocol.InphicSle or BatteryProtocol.ByPush;
+        or BatteryProtocol.InphicSle or BatteryProtocol.ByPush or BatteryProtocol.Semico;
     public bool UseNotifications(bool interactive) =>
         Profile.Protocol is BatteryProtocol.InphicSle or BatteryProtocol.ByPush ||
-        interactive && Profile.Protocol == BatteryProtocol.Rapoo && Code == "24AE:1462";
+        interactive && (Profile.Protocol == BatteryProtocol.Rapoo && Code == "24AE:1462" ||
+            Profile.Protocol==BatteryProtocol.Semico && Code=="1A2C:8FFF");
     public bool Feature => Profile.Protocol is BatteryProtocol.MonsGeek or BatteryProtocol.L7Mix
         or BatteryProtocol.Eweadn or BatteryProtocol.K7 or BatteryProtocol.Razer or BatteryProtocol.Avnera
         or BatteryProtocol.BlackSharkX or BatteryProtocol.WlMouse or BatteryProtocol.Stinger
@@ -54,7 +55,7 @@ record UsbTarget(string Code, UsbProfile Profile, HidPort Port, HidPort? Listene
             return new(InputId ?? Port.Path,name,DeviceKind.Gamepad,level,Connection.Device);
         if (Profile.Protocol == BatteryProtocol.InphicSle)
             return new(Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
-        if (Profile.Protocol is BatteryProtocol.GlwKeyboard or BatteryProtocol.MchoseA7Pro)
+        if (Profile.Protocol is BatteryProtocol.GlwKeyboard or BatteryProtocol.MchoseA7Pro or BatteryProtocol.Semico)
             return new(InputId ?? Port.Path,name,Profile.Kind,level,Connection.Receiver,ShowReceiver: !level.HasValue);
         if (Profile.Protocol == BatteryProtocol.DragonflyStatus)
             return new(InputId ?? Port.Path,name,DeviceKind.Mouse,level,Connection.Receiver,ShowReceiver: !level.HasValue);
@@ -155,6 +156,12 @@ static partial class UsbProfiles
     // interface layout on one USB parent. This never selects a vendor query.
     internal static BatteryDevice? SharedInput(string code, string id, HidPort[] ports)
     {
+        if (code=="1A2C:8FFF" && ports.Length==8 &&
+            ports.Select(p=>p.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count()==8 &&
+            ports.All(p=>HardwareId(p.Path)==code) && One(0,0xff02,2,65,65) && One(1,1,6,9,2) && One(2,1,2,8) &&
+            ports.Count(p=>p.Interface(3) && p.Is(1,6) && p.Input==64 && p.Output==0 && p.Feature==0)==2 &&
+            One(3,1,128,2) && One(3,12,1,3) && One(3,0xff01,0xff01,4))
+            return new(id,"",DeviceKind.SharedReceiver,null,Connection.Receiver,ShowReceiver:true);
         // These receivers also enumerate a mouse or keyboard emulation device.
         // Only the complete layout identifies the primary input. No vendor I/O.
         // The original G7 is a different receiver from the Pro and V2.

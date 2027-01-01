@@ -7,7 +7,7 @@ namespace DenoBattery;
 
 enum LaunchStage { Startup, Instance, Activate, Graphics, Window, Running }
 
-static class LaunchDiagnostics
+static partial class LaunchDiagnostics
 {
     public static Language Language;
     public static LaunchStage Stage;
@@ -39,6 +39,9 @@ static class LaunchDiagnostics
         if (missing.Length > 0)
             throw new FileNotFoundException(string.Join(", ", missing), missing[0]);
     }
+
+    internal static bool IsStartupFile(string name) =>
+        name==PortableUpdate.Exe+".config" || RequiredFiles.Contains(name);
 
     internal static string Describe(LaunchStage stage, Exception error, bool en)
     {

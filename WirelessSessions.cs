@@ -13,6 +13,13 @@ static partial class UsbQueries
     {
         switch (d.Profile.Protocol)
         {
+            case BatteryProtocol.Semico:
+                if (d.Code!="1A2C:8FFF" || !d.Port.Interface(0) || !d.Port.Is(0xff02,2) ||
+                    !d.Port.Duplex(65) || d.Port.Feature!=0) return [];
+                var frame=await send(null,ReceiverNotifications.SemicoLive,5600);
+                var samples=new ReceiverNotifications(d.Profile.Protocol,d.Code);
+                if (frame!=null) samples.Observe(frame,0);
+                return [samples.Reading(d,0,out _)];
             case BatteryProtocol.AulaWired: return await AulaWired(d,send);
             case BatteryProtocol.Mk71: return await Mk71(d,send);
             case BatteryProtocol.EposH3: return [await EposBattery(d,send)];

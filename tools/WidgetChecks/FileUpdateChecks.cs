@@ -3,6 +3,57 @@ using System.Security.Cryptography;
 
 static class FileUpdateChecks
 {
+    static void Startup(string site,string reference,UpdateFeed.FileEntry[] entries,Action<bool,string> check)
+    {
+        foreach (string scenario in new[]{"bundle","exe-only","wrong-exe","bad-existing","bad-part","bad-signature","cancel"})
+        {
+            var folder=Directory.CreateTempSubdirectory("Deno-启动-");
+            try
+            {
+                string Local(string file)=>Path.Combine(folder.FullName,file);
+                void Copy(string file)=>File.Copy(Path.Combine(reference,file),Local(file));
+                Copy(PortableUpdate.Exe);
+                if (scenario!="exe-only") Copy(PortableUpdate.Exe+".config");
+                if (scenario=="wrong-exe") File.AppendAllText(Local(PortableUpdate.Exe),"x");
+                if (scenario=="bad-existing") File.WriteAllText(Local("System.Memory.dll"),"keep");
+                if (scenario=="bundle")
+                {
+                    try { LaunchDiagnostics.CheckFiles(folder.FullName); throw new InvalidOperationException(); }
+                    catch (FileNotFoundException e)
+                    {
+                        check(LaunchDiagnostics.ErrorCode(LaunchStage.Graphics,e).StartsWith("Graphics 0x80070002 Bundle "),
+                            "六个启动依赖同时缺失时定位到启动包");
+                    }
+                }
+                var before=Directory.GetFiles(folder.FullName).ToDictionary(p=>p,File.ReadAllBytes);
+                using var cancel=new CancellationTokenSource();
+                var corrupt=entries.Single(e=>e.name=="libSkiaSharp.dll").Asset(UpdateFeed.Current);
+                var source=new Source(site,name=>{
+                    if (scenario=="cancel" && name.EndsWith(".part")) cancel.Cancel();
+                    return scenario=="bad-part" && name==corrupt || scenario=="bad-signature" && name=="stable.txt";
+                });
+                using var http=new HttpClient(source);
+                bool repaired=false;
+                try
+                {
+                    UpdateFeed.RepairStartup(folder.FullName,new Progress<UpdateProgress>(),cancel.Token,http).GetAwaiter().GetResult();
+                    repaired=true;
+                }
+                catch (Exception e) when (e is CryptographicException or InvalidDataException or OperationCanceledException) { }
+                bool clean=before.All(p=>File.ReadAllBytes(p.Key).SequenceEqual(p.Value)) &&
+                    !Directory.EnumerateFiles(folder.FullName,"*.tmp").Any();
+                if (scenario is "bundle" or "exe-only")
+                    check(repaired && clean && entries.Where(f=>LaunchDiagnostics.IsStartupFile(f.name)).All(f=>f.Matches(Local(f.name))) &&
+                        source.Requests.Count(n=>n.EndsWith(".part"))==(scenario=="exe-only"?7:6) &&
+                        !source.Requests.Any(n=>n.EndsWith(".zip")),"同版本签名修复仅补齐缺少的启动文件 "+scenario);
+                else check(!repaired && clean && Directory.GetFiles(folder.FullName).Length==before.Count &&
+                    (scenario is not ("bad-existing" or "wrong-exe") || source.Requests.Count==1),
+                    "启动修复不覆盖本地文件或安装未验证内容 "+scenario);
+            }
+            finally { folder.Delete(true); }
+        }
+    }
+
     sealed class Source(string site, Func<string, bool> fail) : HttpMessageHandler
     {
         internal readonly List<string> Requests = [];
@@ -20,6 +71,7 @@ static class FileUpdateChecks
     internal static void Run(UpdateFeed feed, string site, string reference, Action<bool, string> check)
     {
         var entries = feed.files ?? throw new InvalidDataException();
+        Startup(site,reference,entries,check);
         check(entries.Length == PortableUpdate.Files.Length && entries.All(f =>
             f.Extract(File.ReadAllBytes(Path.Combine(site, f.Asset(feed.Version))))
                 .SequenceEqual(File.ReadAllBytes(Path.Combine(reference, f.name)))),

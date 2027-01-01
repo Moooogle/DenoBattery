@@ -45,7 +45,7 @@ sealed class FeedbackReport
     // A new diagnostic field must be explicitly approved here before it leaves the device.
     const string Code = "[A-F0-9]{4}:[A-F0-9]{4}";
     const string Function = "(?:Mouse|Keyboard|Other)";
-    const string Reading = @"(?:Mouse|Keyboard|Earbuds|Gamepad) (?:100|[1-9]?[0-9])%";
+    const string Reading = @"(?:Mouse|Keyboard|Earbuds|Gamepad|SharedReceiver) (?:100|[1-9]?[0-9])%";
     static readonly string Evidence = "  reply=(?:" + string.Join("|",Enum.GetNames(typeof(ProbeReply))) +
         ") bytes=[0-9]{1,5} issue=(?:" + string.Join("|",Enum.GetNames(typeof(ProbeIssue))) + ")";
     static readonly Regex TracePattern = new(
@@ -163,7 +163,8 @@ sealed class FeedbackReport
             string level = d.Percent is >= 0 and <= 100 ? (d.Estimated ? "~" : "") + d.Percent.Value : d.Band?.ToString() ?? "-";
             lines.Add($"{status} {d.Kind} {code} {d.Connection} {d.Age} {level} model={model}");
         }
-        foreach (var row in rows.Where(d => d.Id.Length == 0)) lines.Add($"empty {row.Kind}");
+        foreach (var kind in new[]{DeviceKind.Mouse,DeviceKind.Keyboard})
+            if (!rows.Any(d=>d.Kind==kind && d.Id.Length!=0)) lines.Add($"empty {kind}");
         lines.AddRange(trace.Where(line => line.Length <= 200 && TracePattern.IsMatch(line)));
         string text = string.Join("\r\n", lines);
         return text.Length <= 6000 ? text : text.Substring(0,text.LastIndexOf("\r\n",5980,StringComparison.Ordinal)) + "\r\n[truncated]";

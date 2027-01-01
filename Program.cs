@@ -118,8 +118,19 @@ static class Program
         }
         LaunchDiagnostics.Stage = LaunchStage.Graphics;
 #if NETFRAMEWORK
+        string directory=AppDomain.CurrentDomain.BaseDirectory;
+        try { LaunchDiagnostics.CheckFiles(directory); }
+        catch (FileNotFoundException error)
+        {
+            // Only an interrupted normal launch offers repair. Never prompt
+            // in the update helper, a diagnostic command or a demo.
+            if (args.Length!=0) throw;
+            var local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (local.Length!=0) LaunchDiagnostics.Save(Path.Combine(local,"DenoBattery"),LaunchStage.Graphics,error);
+            if (!LaunchDiagnostics.RepairDialog(directory,UiText.For(LaunchDiagnostics.Language).English)) return 1;
+            LaunchDiagnostics.CheckFiles(directory);
+        }
         if (!args.Contains("--demo",StringComparer.Ordinal)) VerificationQueue.Start();
-        LaunchDiagnostics.CheckFiles(AppDomain.CurrentDomain.BaseDirectory);
 #endif
         return RunTray(args.Contains("--demo", StringComparer.Ordinal));
     }

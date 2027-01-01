@@ -126,6 +126,8 @@ static partial class DeviceReader
                 "35BB:A009" => port.Interface(3) && (port.Is(0xff02,2) || port.Is(12,1)),
                 "0E6A:0110" => port.Interface(3) && port.Is(0xff02,2) || port.Interface(4) && port.Is(12,1),
                 "2B89:0043" => port.Is(1,2) || port.Is(0xffb5,1),
+                "1A2C:8FFF" => port.Interface(0) && port.Is(0xff02,2) || port.Interface(1) && port.Is(1,6) ||
+                    port.Interface(2) && port.Is(1,2),
                 "1EA7:0066" => source.Kind == DeviceKind.Keyboard && port.Is(1,6),
                 "24AE:1462" => port.Interface(0) && port.Is(1,2) && port.Input==8 ||
                     port.Interface(1) && port.Is(0xff00,2) && port.Duplex(19) && port.Feature==0,
@@ -216,7 +218,8 @@ static partial class DeviceReader
             d.Id.Equals(source.Id,StringComparison.OrdinalIgnoreCase) && d.Kind == source.Kind &&
             d.Connection == Connection.Receiver && !d.HasReading && d.Age == ReadingAge.Current &&
             UsbProfiles.HardwareId(source.Id) == UsbProfiles.HardwareId(source.Parent) &&
-            (source.Kind == DeviceKind.Keyboard && UsbProfiles.HardwareId(source.Parent) is "25A7:FA70" or "1A2C:7FFF" or "0C45:FEFE" or "1EA7:0066" ||
+            (source.Kind==DeviceKind.SharedReceiver && UsbProfiles.HardwareId(source.Parent)=="1A2C:8FFF" ||
+             source.Kind == DeviceKind.Keyboard && UsbProfiles.HardwareId(source.Parent) is "25A7:FA70" or "1A2C:7FFF" or "0C45:FEFE" or "1EA7:0066" ||
              source.Kind == DeviceKind.Mouse && UsbProfiles.HardwareId(source.Parent) is "2B89:0043" or "24AE:1462" ||
              source.Kind == DeviceKind.Earbuds && (d.Name,UsbProfiles.HardwareId(source.Parent)) is
                  ("AULA G7","0E6A:0110") or ("HECATE G2","35BB:A009"));

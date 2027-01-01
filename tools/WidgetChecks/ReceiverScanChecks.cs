@@ -33,6 +33,10 @@ static partial class UsbChecks
                 }
                 switch (code)
                 {
+                    case "1A2C:8FFF":
+                        Add(0,0xff02,2,65,65); Add(1,1,6,9,2); Add(2,1,2,8);
+                        Add(3,1,6,64); Add(3,1,6,64); Add(3,1,128,2); Add(3,12,1,3); Add(3,0xff01,0xff01,4);
+                        break;
                     case "5253:1021":
                         Add(0,1,2,8); Add(1,1,6,11,2); Add(1,12,1,3);
                         Add(2,0xff0b,0x104,61,61,61); Add(2,0xff01,1,65,65,65);
@@ -108,6 +112,7 @@ static partial class UsbChecks
         // Public passive capture, ferloom/Wireless-Device-Battery-Monitor #890.
         var status07 = Hex("07 20 04 F0 0A F0 0A 01 64 00 03 01 00 62 46 01 02 02 BB");
         var calls = new List<BatteryProtocol>();
+        byte[]? sharedFrame=null;
         var trace = new List<string>();
         var baseRead=Packet(65,0,0x55,4,0,56,56);
         var baseReply=Packet(65,0,0xaa,4,0,0,56,0,0,0,1,0,0,3,2,1);
@@ -166,6 +171,8 @@ static partial class UsbChecks
                 }
                 var values = Session(target,q => target.Profile.Protocol switch
                 {
+                    BatteryProtocol.Semico when target.Passive && !target.Feature && q==null &&
+                        target.Port.Interface(0) && target.Port.Is(0xff02,2) => sharedFrame==null ? [] : [sharedFrame],
                     BatteryProtocol.Rapoo when target.Code==vt3 && target.Passive && q==null => [status07],
                     BatteryProtocol.Fa65 when q==null => [Packet(5,3,0x10,0x40,1,63)],
                     BatteryProtocol.MchoseA7Pro when target.Feature && target.Port.Is(0xff01,1) &&
@@ -195,6 +202,40 @@ static partial class UsbChecks
             return WidgetState.From(scan.Devices.ToArray(),[]).Rows;
         }
 
+        const string sharedCode="1A2C:8FFF";
+        var untyped=Make(sharedCode);
+        var sharedPorts=untyped.Shared.Select(x=>x.Port).ToArray();
+        var quietReceiver=Scan(untyped);
+        check(calls.SequenceEqual([BatteryProtocol.Semico]) && quietReceiver[0] is {Kind:DeviceKind.SharedReceiver,Percent:null,Online:false} &&
+            quietReceiver[1].Connection==Connection.BuiltIn && !CheckTarget.Options(0,quietReceiver,UiText.For(Language.English))
+                .Any(x=>x.LocalId==Row(sharedCode)),"八集合接收器仅被动监听，不冒充键鼠或匹配验证对象");
+        check(UsbProfiles.SharedInput(sharedCode,"id",sharedPorts[1..])==null &&
+            UsbProfiles.SharedInput(sharedCode,"id",[sharedPorts[0] with {Input=64},..sharedPorts[1..]])==null &&
+            UsbProfiles.SharedInput(sharedCode,"id",[sharedPorts[0],sharedPorts[1],sharedPorts[2],sharedPorts[4],..sharedPorts[4..]])==null,
+            "共享接收器拒绝缺集合、重复路径和长度不符");
+        check(Scan(Make(sharedCode),os:0)[0] is {Kind:DeviceKind.SharedReceiver,Percent:0} &&
+            Scan(Make(sharedCode),child:(port,parent,id)=>port.Interface(0)?new(parent,id,73,null):null)[0].Percent==73,
+            "共享接收器 Windows 零值与同父接口电量");
+        // Public status prefixes, with synthetic zero padding (BrimDeck #613, Octans #255).
+        sharedFrame=Packet(65,0,0xaa,0x55,0xcc,0x33,0x0e,66,1);
+        check(Scan(Make(sharedCode))[1] is {Kind:DeviceKind.Keyboard,Percent:66},"共享接收器无线键盘状态页");
+        sharedFrame=Packet(65,0,0xaa,0x55,0xcc,0x33,0xfd,81,1);
+        var neutral=Scan(Make(sharedCode));
+        check(neutral[0] is {Kind:DeviceKind.SharedReceiver,Percent:81,Online:false} &&
+            WidgetState.From([..neutral,new("real","",DeviceKind.Mouse,54)],[]).Rows[0].Percent==54 &&
+            FeedbackReport.Build(neutral,trace.ToArray()).Contains("empty Mouse"),
+            "FD 报文有电量但归属未知，已知鼠标不被挤掉");
+        var listen=new ReceiverNotifications(BatteryProtocol.Semico,sharedCode);
+        var receiverTarget=new UsbTarget(sharedCode,new(BatteryProtocol.Semico,"",DeviceKind.SharedReceiver),sharedPorts[0]);
+        check(listen.Observe(sharedFrame,0) && listen.Reading(receiverTarget,1,out _).Percent==81 &&
+            listen.Reading(receiverTarget,10,out _).Age==ReadingAge.Recent &&
+            listen.Reading(receiverTarget,15000,out _).Percent==null &&
+            !ReceiverNotifications.SemicoLive(Alter(sharedFrame,6,0)) && !ReceiverNotifications.SemicoLive(Alter(sharedFrame,6,101)) &&
+            !ReceiverNotifications.SemicoLive(Alter(sharedFrame,7,3)) && !ReceiverNotifications.SemicoLive(sharedFrame[..64]) &&
+            !ReceiverNotifications.SemicoLive(Alter(sharedFrame,5,3)) && listen.Observe(sharedFrame,20000) &&
+            listen.Observe(Alter(sharedFrame,7,0),20001) && listen.Reading(receiverTarget,20002,out _).Percent==null,
+            "被动接收忽略短帧、错页、睡眠、有线和越界值，断开即清空");
+        sharedFrame=null;
         const string g271 = "35BB:A009";
         var audio = Make(g271);
         var output = Scan(audio,os:0);

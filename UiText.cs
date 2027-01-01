@@ -38,6 +38,7 @@ readonly record struct UiText(bool English)
             DeviceKind.Gamepad => (English ? "Gamepad" : "手柄") +
                 (device.Id.StartsWith("xinput:", StringComparison.Ordinal) ? " " + device.Id.Substring(7) : ""),
             DeviceKind.Mouse => English ? "Mouse" : "鼠标",
+            DeviceKind.SharedReceiver => English ? "USB receiver" : "键鼠接收器",
             DeviceKind.Keyboard => English ? "Keyboard" : "键盘",
             _ => English ? "Headset" : "耳机"
         };
@@ -71,6 +72,11 @@ readonly record struct UiText(bool English)
 
     public string Description(BatteryDevice device, int? last = null)
     {
+        if (device.Kind==DeviceKind.SharedReceiver)
+        {
+            string status=device.Percent is int n1 ? device.Level(n1) : (English ? "No reading" : "暂无电量");
+            return DeviceName(device)+" · "+status+(English ? " · Mouse or keyboard unknown" : " · 无法区分鼠标或键盘");
+        }
         if (device.Age != ReadingAge.Current) last = device.Percent;
         string value = device.Age == ReadingAge.Current && device.Percent is int n ? device.Level(n)
             : ConnectionLabel(device) is string connection && last is null ? connection

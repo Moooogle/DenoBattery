@@ -8,7 +8,7 @@ static class DeviceStickers
 {
     const int Side = 32, Scale = 4;
     const uint Outline = 0xFF655387, Paper = 0xFFFFFFFF;
-    // At most eight immutable images, shared by the panel and the preview renderer.
+    // At most two immutable images per device kind.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(DeviceKind Kind, bool Low), SKImage> images = new();
 
     public static void Draw(SKCanvas canvas, DeviceKind kind, int x, int y, bool low, bool christmas = false)
@@ -46,6 +46,16 @@ static class DeviceStickers
                 break;
             case DeviceKind.Gamepad:
                 Gamepad(c, p, accent);
+                break;
+            case DeviceKind.SharedReceiver:
+                using (var body=SKPath.ParseSvgPathData("M9 6 Q9 5 10 5 H22 Q23 5 23 6 V14 H26 V23 Q26 27 22 27 H10 Q6 27 6 23 V14 H9 Z"))
+                {
+                    Cutout(c,p,body);
+                    Shade(c,p,body,0xffe9e5ff,0xffc1b4e9);
+                    Detail(c,p,"M12 8 H14 V11 H12 Z M18 8 H20 V11 H18 Z",Outline);
+                    Detail(c,p,"M7 15 H25 V23 Q25 26 22 26 H10 Q7 26 7 23 Z",accent);
+                    Detail(c,p,"M13 20 H19",Paper,2);
+                }
                 break;
             case DeviceKind.Earbuds:
                 Headphones(c, p, accent);
